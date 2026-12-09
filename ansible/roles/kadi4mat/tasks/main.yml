@@ -49,13 +49,14 @@
     - "{{ kadi_port }}"
     - 5000
 
-- name: "Inicializace databáze Kadi4Mat, indexů a správce"
+- name: "Inicializace databáze Kadi4Mat, indexů a správce (přes docker compose run --rm)"
   ansible.builtin.shell: |
     cd {{ kadi_base_dir }}/infra
-    docker compose exec -T web kadi db upgrade || docker compose exec -T web kadi db init || true
-    docker compose exec -T web kadi search init || true
-    docker compose exec -T web kadi users create -u {{ vault_kadi_admin_user }} -e {{ vault_kadi_admin_email }} -d "SCTEST217 Admin" -y || true
-    docker compose exec -T web kadi users sysadmin {{ vault_kadi_admin_user }} -y || true
+    docker compose run --rm web kadi db init || docker compose run --rm web kadi db upgrade
+    docker compose run --rm web kadi search init || true
+    docker compose run --rm web kadi users create -u {{ vault_kadi_admin_user }} -e {{ vault_kadi_admin_email }} -d "SCTEST217 Admin" -y || true
+    docker compose run --rm web kadi users sysadmin {{ vault_kadi_admin_user }} -y || true
+    docker compose restart web worker beat proxy
   changed_when: false
 
 - name: "Instalace balíčku sctest217 a spuštění FAIR Core Seed v Kadi4Mat"
