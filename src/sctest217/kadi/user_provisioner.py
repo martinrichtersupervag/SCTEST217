@@ -57,7 +57,7 @@ with app.app_context():
 
     # Vygeneruj čerstvý PAT pro SCTEST217
     pat_value = PersonalToken.new_token(include_prefix=True)
-    PersonalToken.create(user=user, name=token_name, scope="", token=pat_value)
+    PersonalToken.create(user=user, name=token_name, scope=None, token=pat_value)
     db.session.commit()
 
     print(json.dumps({
