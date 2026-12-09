@@ -90,8 +90,8 @@ def seed_core(client: KadiTestbedClient) -> Dict[str, Any]:
         created_templates.append(tpl["identifier"])
 
     return {
-        "root_collection": root.identifier,
-        "templates_collection": tpl_col.identifier,
+        "root_collection": "sctest217-root",
+        "templates_collection": "00-templates-code",
         "templates": created_templates,
     }
 
