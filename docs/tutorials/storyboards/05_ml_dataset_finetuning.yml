@@ -1,0 +1,111 @@
+# Scénář pro Video 5 (v2): Příprava dat pro strojové učení a práce s fine-tuningem
+# Konkrétní příklad projektu Icaros48:
+#   Filtrování nevalidních (/records/4) -> 03 Gold (/collections/6) -> ML Training Preset (/records/5 + Links)
+#   -> Výsledný model + metriky (/records/3) -> Zenodo DOI (:8095)
+
+module_id: "05-ml-dataset-finetuning"
+output_video: "docs/tutorials/videos/05_ml_dataset_finetuning.mp4"
+voice: "cs-CZ-AntoninNeural"
+resolution: "1920x1080"
+kadi_login_url: "http://192.168.0.240/login"
+
+scenes:
+  - id: "01_filter_invalid"
+    title: "1. Krok před tréninkem: vyřazení nevalidních měření (is_valid = false)"
+    url: "http://192.168.0.240/records/4"
+    narration: >
+      V páté lekci si ukážeme přípravu dat pro strojové učení a práci s fine-tuningem
+      na příkladu projektu Icaros 48. Prvním pravidlem čistého datasetu je filtrovat pouze validní záznamy.
+      Vadná měření, jako je 35 stupňů Celsia s výpadkem paprsku, mají v Kadi4Mat příznak is_valid nastavený na false,
+      takže je přípravný skript automaticky vyloučí ještě před rozdělením dat.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: ".card-header, h1, .h4"
+          label: "Vadné měření 35 °C – automaticky vyloučeno"
+        hold: 3.0
+      - scroll_by: 340
+        duration_s: 2.2
+        label: "Posouváme na příznak is_valid = false"
+      - highlight:
+          selector: ".list-group, .card-body"
+          label: "is_valid = false -> nejde do ML datasetu"
+        hold: 5.0
+
+  - id: "02_gold_collection"
+    title: "2. Vrstva 03 Gold: trénovací presety a výsledné modely (proj-icaros48-03-gold)"
+    url: "http://192.168.0.240/collections/6"
+    narration: >
+      Všechny připravené trénovací sestavy, konfigurace fine-tuningu i výsledné natrénované modely
+      ukládáme do kolekce 03 Gold. Zde vidíme pohromadě jak trénovací preset, tak finální kalibrační model.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: ".card-header, h1, .h4"
+          label: "Kolekce 03 Gold: datasety, presety a modely"
+        hold: 3.5
+      - scroll_by: 280
+        duration_s: 2.2
+        label: "Posouváme na záznamy v 03 Gold"
+      - highlight:
+          selector: ".list-group, .card-body"
+          label: "Training Preset + finální kalibrační model"
+        hold: 4.5
+
+  - id: "03_ml_preset_finetune"
+    title: "3. ML Training Preset: rozdělení 70/15/15 bez Data Leakage a fine-tuning"
+    url: "http://192.168.0.240/records/5"
+    narration: >
+      Otevřeme konkrétní záznam icaros48-gold-ml-preset-v1.
+      Klíčové je rozdělení train, validation a test v poměru 70, 15 a 15 procent striktně po celých měřeních,
+      nikoli po jednotlivých oknech, aby nedošlo k úniku dat.
+      Dále jsou zde přesně uloženy použité příznaky, parametry fine-tuningu základního modelu
+      i validační chyba MAE 3,41 stupně Celsia.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: ".card-header, h1, .h4"
+          label: "Reprodukovatelný ML Preset & Fine-tuning"
+        hold: 3.0
+      - scroll_by: 360
+        duration_s: 2.2
+        label: "Posouváme na parametry rozdělení a fine-tuningu"
+      - highlight:
+          selector: ".list-group, .card-body"
+          label: "70/15/15 po celých měřeních + hyperparametry fine-tuningu"
+        hold: 6.0
+
+  - id: "04_preset_lineage"
+    title: "4. Vazby ML řetězce: Silver → Training Preset → Natrénovaný model"
+    url: "http://192.168.0.240/records/5?tab=links"
+    narration: >
+      V záložce Links vidíme přesnou provázanost: trénovací preset vychází ze Silver dat vazbou is_derived_from
+      a výsledný model je na tento preset navázán vazbou trained_on.
+      Při každém dalším fine-tuningu tak přesně víme, na jakých datech a s jakými parametry model vznikl.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: ".nav-tabs, .card-header"
+          label: "Záložka Links – auditní stopa ML tréninku"
+        hold: 3.0
+      - scroll_by: 240
+        duration_s: 2.2
+        label: "Posouváme na vazby is_derived_from a trained_on"
+      - highlight:
+          selector: ".card-body"
+          label: "Silver → Preset (is_derived_from) → Model (trained_on)"
+        hold: 5.5
+
+  - id: "05_gold_and_zenodo"
+    title: "5. Publikace výsledného modelu a přidělení testovacího DOI (Zenodo Sandbox)"
+    url: "http://192.168.0.240:8095/"
+    narration: >
+      Jakmile jsme s přesností natrénovaného nebo dotrénovaného modelu spokojeni,
+      zabalíme dataset, notebooky i výsledné váhy do archivu RO-Crate a publikujeme je nanečisto
+      v lokálním Zenodo Sandboxu. Získáme testovací DOI a můžeme vše bezpečně ověřit před ostrou publikací článku.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: "table"
+          label: "Publikovaný RO-Crate balíček s testovacím DOI"
+        hold: 5.5

@@ -98,50 +98,50 @@
       "number": "04",
       "title": "Práce v Jupyter Notebooku a návrat výsledků zpět do Kadi4Mat jako nová série",
       "category": "Jupyter & Analýza",
-      "duration": "~4 min",
-      "status": "planned",
+      "duration": "~2 min",
+      "status": "guide_ready",
       "video_file": "04_jupyter_zpet_do_kadi4mat.mp4",
-      "summary": "Jak v projektovém JupyterLabu načíst vstupní sérii z Kadi4Mat, provést čištění nebo matematické transformace (např. kumulace, Hilbert) a výsledné soubory, grafy i samotný notebook zapsat zpět do Kadi4Mat jako novou verzovanou sérii.",
+      "summary": "Konkrétní postup na projektu Icaros48: práce v izolovaném JupyterLabu (CT 320), zápis výsledků zpět do kolekce 02-silver přes TestbedClient.save_silver() a ověření automatické vazby is_derived_from.",
       "steps": [
         {
-          "heading": "1. Načtení vstupní série do notebooku",
-          "text": "Připojení k aktivnímu projektu přes předkonfigurovaný .env v projektovém LXC a načtení surových nebo předzpracovaných dat."
+          "heading": "1. Projektový JupyterLab (http://192.168.0.245:8888)",
+          "text": "V izolovaném projektovém LXC jsou připraveny složky data/, data_correctedTimeStamp/, analytické notebooky (01–04) i soubor .env s automatickým napojením na Kadi4Mat a Core."
         },
         {
-          "heading": "2. Výpočet odvozených dat a grafů",
-          "text": "Zpracování v Pythonu (NumPy/SciPy/Pandas), export čisté tabulky (.csv/.parquet) a diagnostických grafů (.png)."
+          "heading": "2. Zápis nové série přes TestbedClient.save_silver()",
+          "text": "Z libovolné buňky notebooku uložíš vygenerovaný soubor/tabulku/graf do Kadi4Mat včetně parametrů výpočtu v Extras a odkazu derived_from na zdrojový záznam."
         },
         {
-          "heading": "3. Zápis výsledků zpět do Kadi4Mat jako nové série",
-          "text": "Hromadné uložení nové série do 02-silver (včetně parametrů výpočtu v Extras a vazeb is_derived_from na zdrojovou sérii)."
+          "heading": "3. Kontrola v 02-silver (/collections/5) a ověření Links (/records/2?tab=links)",
+          "text": "Nová série se objeví v proj-icaros48-02-silver a v záložce Links nese automatickou směrovanou vazbu is_derived_from zpět na původní neměnný Bronze záznam."
         }
       ],
-      "code_example": "tb.save_silver(\n    \"results/hilbert_summary.csv\",\n    identifier=\"icaros48-silver-hilbert-v1\",\n    title=\"Icaros48 – Výsledky Hilbertovy transformace (30s/60s)\",\n    derived_from=\"icaros48-silver-1c\",\n    extras=[{\"key\": \"window_s\", \"type\": \"float\", \"value\": 30.0, \"unit\": \"s\"}],\n)"
+      "code_example": "from sctest217 import TestbedClient\n\ntb = TestbedClient(project_id=\"icaros48\")\ntb.save_silver(\n    \"data_correctedTimeStamp/1 C.txt\",\n    identifier=\"icaros48-silver-1c\",\n    title=\"Icaros48 – Opravená časová osa 15 Hz (1 °C)\",\n    derived_from=\"icaros48-raw-1c\",\n    extras=[\n        {\"key\": \"method_name\", \"type\": \"str\", \"value\": \"CorrectTimeStampOphirVega (15 Hz)\"},\n        {\"key\": \"sampling_rate_hz\", \"type\": \"float\", \"value\": 15.0, \"unit\": \"Hz\"},\n    ],\n)"
     },
     {
       "id": "05-ml-dataset-finetuning",
       "number": "05",
       "title": "Příprava dat pro strojové učení a práce s fine-tuningem",
       "category": "Strojové učení (Gold)",
-      "duration": "~5 min",
-      "status": "planned",
+      "duration": "~2 min",
+      "status": "guide_ready",
       "video_file": "05_ml_dataset_finetuning.mp4",
-      "summary": "Jak ze Silver analýz sestavit čistý ML dataset bez úniku dat (train/val/test po celých měřeních), uložit trénovací sestavu do 03-gold, provést trénink / fine-tuning modelu a verzovat váhy zpět v Kadi4Mat.",
+      "summary": "Konkrétní průchod vrstvou 03 Gold na projektu Icaros48: filtrování is_valid=true (vyřazení 35 °C bez mazání), rozdělení 70/15/15 po celých měřeních (bez Data Leakage), uložení ML Training Presetu (/records/5) a vazba trained_on na výsledný model + DOI.",
       "steps": [
         {
-          "heading": "1. Výběr validních dat a dělení bez Data Leakage",
-          "text": "Filtrování záznamů (is_valid=True) a stratifikované rozdělení na train / val / test striktně po celých měřeních."
+          "heading": "1. Filtrování validních měření (is_valid = true)",
+          "text": "Vadná měření (např. icaros48-raw-35c-invalid na /records/4 s výpadkem paprsku v 795 s) se nemažou, ale díky is_valid = false se do trénovací sady automaticky nedostanou."
         },
         {
-          "heading": "2. Uložení Training Presetu a datasetu do 03 Gold",
-          "text": "Uložení normalizačních parametrů, seznamu použitých zdrojových záznamů a rozdělení jako reprodukovatelného Gold záznamu."
+          "heading": "2. Dělení 70/15/15 po celých měřeních & ML Training Preset (/records/5)",
+          "text": "Dělení probíhá po celých měřeních (nikoli po oknech), čímž se zabrání Data Leakage. Kompletní konfigurace příznaků (S(30s), I(30s), Hilbert Δφ) a hyperparametry fine-tuningu se uloží jako záznam icaros48-gold-ml-preset-v1 do 03-gold."
         },
         {
-          "heading": "3. Trénink, fine-tuning a evidence metrik",
-          "text": "Spuštění tréninku / fine-tuningu (lokálně nebo na GPU uzlu), vyhodnocení MAE/RMSE/F1 a uložení natrénovaných vah zpět do Kadi4Mat s vazbou na preset."
+          "heading": "3. Provázání vazbou trained_on a publikace DOI",
+          "text": "Natrénovaný/dotrénovaný model (icaros48-gold-kalibrace-v1) je napojen vazbou trained_on na přesný ML Preset a lze jej rovnou otestovat publikací RO-Crate v lokálním Zenodo Sandboxu (:8095)."
         }
       ],
-      "code_example": "# Plánovaná ukázka přípravy Gold datasetu a fine-tuningu bude doplněna v modulu 05."
+      "code_example": "# Uložení reprodukovatelného ML Presetu a napojení výsledného modelu:\ntb.kadi.link_records(\"icaros48-gold-ml-preset-v1\", \"icaros48-silver-1c\", name=\"is_derived_from\")\ntb.kadi.link_records(\"icaros48-gold-kalibrace-v1\", \"icaros48-gold-ml-preset-v1\", name=\"trained_on\")"
     }
   ]
 }

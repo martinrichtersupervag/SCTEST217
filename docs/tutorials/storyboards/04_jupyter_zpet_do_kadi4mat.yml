@@ -1,0 +1,104 @@
+# Scénář pro Video 4 (v2): Práce v Jupyter Notebooku a návrat výsledků zpět do Kadi4Mat jako nová série
+# Konkrétní příklad projektu Icaros48: JupyterLab -> zpracování -> save_silver() -> /collections/5 -> /records/2 + Links
+
+module_id: "04-jupyter-zpet-do-kadi4mat"
+output_video: "docs/tutorials/videos/04_jupyter_zpet_do_kadi4mat.mp4"
+voice: "cs-CZ-AntoninNeural"
+resolution: "1920x1080"
+kadi_login_url: "http://192.168.0.240/login"
+
+scenes:
+  - id: "01_jupyter_env"
+    title: "1. Projektový JupyterLab (CT 320): předpřipravená data a notebooky Icaros48"
+    url: "http://192.168.0.245:8888/lab?token=sctest217"
+    narration: >
+      Ve čtvrté lekci si ukážeme, jak pracovat v projektovém JupyterLabu a jak hotové výsledky
+      vrátit zpět do Kadi4Mat jako novou verzovanou sérii.
+      V levém panelu vidíme složku projektu Icaros 48: původní data, opravenou složku data_correctedTimeStamp,
+      analytické notebooky a skrytý soubor .env, který automaticky drží připojení k jádru SCTEST217.
+    actions:
+      - wait: 2.5
+      - highlight:
+          selector: ".jp-DirListing, .jp-SidePanel"
+          label: "Projektové soubory, notebooky a automatický .env"
+        hold: 5.5
+
+  - id: "02_tutorial_code"
+    title: "2. Jak v notebooku zapsat výsledky zpět přes TestbedClient.save_silver()"
+    url: "http://192.168.0.241:8501/tutorials/04-jupyter-zpet-do-kadi4mat"
+    narration: >
+      Pro návrat výsledků z notebooku zpět do Kadi4Mat stačí několik řádků v Pythonu pomocí balíčku sctest217.
+      Zavoláme metodu save_silver, předáme cestu k vygenerovanému souboru nebo grafu,
+      identifikátor nové série, parametry výpočtu do Extras a v parametru derived_from uvedeme zdrojový záznam.
+    actions:
+      - wait: 1.5
+      - scroll_to:
+          selector: "pre"
+          duration_s: 2.2
+          label: "Posouváme na ukázkový kód SDK"
+      - highlight:
+          selector: "pre"
+          label: "tb.save_silver(..., derived_from='icaros48-raw-1c')"
+        hold: 6.0
+
+  - id: "03_kadi_silver_col"
+    title: "3. Výsledek v Kadi4Mat: nová série v kolekci proj-icaros48-02-silver"
+    url: "http://192.168.0.240/collections/5"
+    narration: >
+      Jakmile buňku v notebooku spustíme, výsledek se okamžitě objeví v Kadi4Mat v kolekci 02 Silver
+      daného projektu. Každý výpočet tak má své pevné místo a původní surová data v Bronze zůstávají nedotčená.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: ".card-header, h1, .h4"
+          label: "Kolekce 02 Silver: proj-icaros48-02-silver"
+        hold: 3.5
+      - scroll_by: 300
+        duration_s: 2.2
+        label: "Posouváme na uložené Silver záznamy"
+      - highlight:
+          selector: ".list-group, .card-body"
+          label: "Nově zapsaná série z Jupyteru"
+        hold: 4.5
+
+  - id: "04_silver_record_extras"
+    title: "4. Kontrola zapsané série: přiložený soubor a parametry výpočtu v Extras"
+    url: "http://192.168.0.240/records/2"
+    narration: >
+      Když nově uložený záznam icaros48-silver-1c otevřeme, vidíme jak opravený datový soubor,
+      tak zapsané parametry zpracování v Extras, například metodu CorrectTimeStampOphirVega,
+      vzorkovací frekvenci 15 herců a teplotu 1 stupeň Celsia.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: ".card-header, h1, .h4"
+          label: "Silver záznam icaros48-silver-1c"
+        hold: 3.0
+      - scroll_by: 340
+        duration_s: 2.2
+        label: "Posouváme na parametry výpočtu"
+      - highlight:
+          selector: ".list-group, .card-body"
+          label: "Zapsané parametry výpočtu a jednotky"
+        hold: 5.0
+
+  - id: "05_silver_lineage"
+    title: "5. Ověření automatické vazby is_derived_from zpět na zdrojová data"
+    url: "http://192.168.0.240/records/2?tab=links"
+    narration: >
+      V záložce Links si nakonec ověříme, že naše nová série z Jupyter Notebooku je automaticky
+      propojena vazbou is_derived_from na původní surové měření v Bronze.
+      Tím máme kompletní reprodukovatelnost a na tuto Silver sérii může navázat další analýza nebo strojové učení.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: ".nav-tabs, .card-header"
+          label: "Záložka Links – propojení se zdrojem"
+        hold: 3.0
+      - scroll_by: 240
+        duration_s: 2.2
+        label: "Posouváme na graf vazeb"
+      - highlight:
+          selector: ".card-body"
+          label: "Automatická vazba is_derived_from → Bronze"
+        hold: 5.0

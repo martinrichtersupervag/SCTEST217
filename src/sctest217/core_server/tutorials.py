@@ -117,7 +117,7 @@ def render_tutorial_detail(module_id: str, kadi_host: str, zenodo_url: str) -> O
     if video_exists(vid_file):
         vtt = vtt_for_video(vid_file)
         track_html = (
-            f'<track label="Čeština" kind="subtitles" srclang="cs" src="/tutorials/media/{html.escape(vtt)}" default>'
+            f'<track label="Čeština" kind="subtitles" srclang="cs" src="/tutorials/media/{html.escape(vtt)}">'
             if vtt
             else ""
         )
