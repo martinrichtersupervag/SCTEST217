@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:29.968
+Ve třetí lekci si na konkrétním příkladu měření Icaros 48 ukážeme, jak navrhnout workflow a správné dědění dat v Kadi4Mat. Začínáme u šablony sctest217-tpl-bronze-raw. Ta dopředu definuje povinná pole jako project_id, sensor_model, sampling_rate_hz v hercích, temperature_c ve stupních Celsia a příznak is_valid. Díky tomu mají všechna měření stejnou strukturu.
+
+00:00:32.368 --> 00:00:54.856
+Tady vidíme konkrétní záznam icaros48-raw-1c ve vrstvě Bronze. Obsahuje původní neměnný log z měřiče Ophir Vega při jednom stupni Celsia a vyplněná metadata z naší šablony: teplota 1 stupeň Celsia, vzorkování 15 herců a is_valid nastaveno na true. Do tohoto surového záznamu už nikdy nezasahujeme.
+
+00:00:57.256 --> 00:01:13.984
+Po spuštění skriptu CorrectTimeStampOphirVega vznikne nový záznam ve vrstvě Silver: icaros48-silver-1c. V metadatech Extras přesně vidíme použitou metodu opravy časové osy a v přiloženém souboru je už čistá časová řada na 15 hercích.
+
+00:01:16.384 --> 00:01:41.944
+Klíčovým prvkem FAIR workflow je záložka Links. Tady vidíme konkrétní směrovanou vazbu: náš Silver záznam icaros48-silver-1c je navázán vztahem is_derived_from na původní Bronze záznam icaros48-raw-1c, a naopak do něj směřuje vazba z finálního Gold modelu. Kdokoliv tak zpětně dohledá celý řetězec výpočtu od surového souboru až po výsledek.
+
+00:01:44.344 --> 00:02:06.520
+Na konci řetězce stojí Gold záznam icaros48-gold-kalibrace-v1. Nese výslednou přesnost modelu MAE 3,57 stupně Celsia, licenci CC-BY-4.0 a přidělené testovací DOI ze Zenodo Sandboxu. Přes vazbu is_derived_from je pevně propojen se vstupní Silver řadou.
+
+00:02:08.920 --> 00:02:33.976
+Na závěr konkrétní ukázka chybného měření 35 stupňů Celsia, kde došlo v čase 795 sekund k výpadku paprsku na nulu. Ve FAIR workflow tento záznam z Bronze vrstvy nemažeme. Pouze nastavíme is_valid na false a do invalid_reason zapíšeme důvod. Výpočetní skripty ho pak automaticky přeskočí, ale auditní stopa experimentu zůstane kompletní.

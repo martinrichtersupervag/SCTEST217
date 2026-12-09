@@ -107,6 +107,35 @@ sctest217 publish-zenodo --project icaros48 --title "Icaros48 Dataset" icaros48.
 
 ---
 
+## Přenos a nasazení na nový Proxmox server (bez dat, včetně 5 výukových videí)
+
+Repozitář `SCTEST217` obsahuje kompletní čistý testbed **bez měřených dat a bez tajných tokenů**, ale **včetně všech 5 hotových výukových videí a českých titulků** v [`docs/tutorials/videos/`](docs/tutorials/videos/) (~13,1 MB celkem). Při nasazení role `sctest217_core` automaticky nakopíruje clusterový SSH klíč do CT 312 i všechna videa, takže výukový portál (`/tutorials`) i zakládání uživatelů z webu fungují na novém serveru okamžitě.
+
+### Postup nasazení na novém Proxmox serveru (4 kroky)
+
+1. **Naklonuj repozitář** na nový Proxmox server (nebo řídicí stroj s Ansible):
+   ```bash
+   git clone https://github.com/martinrichtersupervag/SCTEST217.git
+   cd SCTEST217
+   ```
+2. **Uprav IP adresy a šablonu pro nový server** (jen 2 soubory):
+   - [`ansible/inventories/proxmox/hosts.yml`](ansible/inventories/proxmox/hosts.yml) – IP nového Proxmoxu, IP pro CT 311 a CT 312, `pve_ostemplate` a `pve_storage`.
+   - [`ansible/inventories/proxmox/group_vars/all.yml`](ansible/inventories/proxmox/group_vars/all.yml) – `pve_gateway`, `kadi_ip`, `core_ip`, `cluster_root_ssh_pubkey`.
+3. **Spusť nasazení čistého jádra** (Kadi4Mat + lokální Zenodo Sandbox + Core + všech 5 výukových videí):
+   ```bash
+   cd ansible
+   ansible-playbook playbooks/deploy_core.yml
+   ```
+4. **Po naběhnutí (`http://<core_ip>:8501/`):**
+   - založ prvního uživatele ve webovém rozhraní na `http://<core_ip>:8501/` (automaticky se vytvoří v Kadi4Mat, vygeneruje se plný PAT token a založí se FAIR šablony – žádné tokeny nepatří do Gitu),
+   - výukový portál se všemi 5 videi je rovnou na `http://<core_ip>:8501/tutorials`,
+   - pro každý nový vědecký projekt spusť:
+     ```bash
+     ansible-playbook playbooks/create_project.yml -e @../projects/<projekt>.yml
+     ```
+
+---
+
 ## Testování kódu
 ```bash
 pip install -e ".[dev]"

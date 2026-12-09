@@ -1,0 +1,13 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:18.208
+Vítejte v univerzálním vědeckém testbedu SCTEST217 katedry K217. Na hlavní obrazovce vidíme rozcestník na sdílené jádro: Kadi4Mat pro FAIR správu dat, lokální Zenodo Sandbox pro testovací přidělování DOI a seznam samostatných projektových instancí.
+
+00:00:20.608 --> 00:00:32.416
+Veškerá data jsou uložena v Kadi4Mat ve strukturovaných kolekcích projektu. Vrstva Bronze uchovává původní neměnná měření z přístrojů spolu s fyzikálními metadaty a jednotkami.
+
+00:00:34.816 --> 00:00:53.296
+Každý vědecký projekt, například Icaros 48, má vlastní izolovaný kontejner s JupyterLabem. Zde spouštíme čištění časové osy, analytické notebooky a výsledky ukládáme přes balíček sctest217 zpět do vrstvy Silver s automatickou vazbou na původní surový záznam.
+
+00:00:55.696 --> 00:01:12.472
+Hotový datový balíček zabalíme do standardu RO-Crate se SHA-256 kontrolními součty a odešleme do lokálního Zenodo Sandboxu. Ten ověří metadata a přidělí testovací DOI, které se automaticky propíše i na hlavní přehled SCTEST217.
