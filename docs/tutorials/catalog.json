@@ -65,25 +65,33 @@
       "number": "03",
       "title": "Kadi4Mat: Návrh workflow, šablony a dědění dat (Data Lineage)",
       "category": "Kadi4Mat",
-      "duration": "~4 min",
-      "status": "planned",
+      "duration": "~2 min",
+      "status": "guide_ready",
       "video_file": "03_kadi4mat_workflow_lineage.mp4",
-      "summary": "Jak v Kadi4Mat správně navrhnout výzkumné workflow, pracovat s FAIR šablonami (QUDT/SOSA) a propojovat záznamy směrovanými vazbami (is_derived_from, based_on_template) pro 100% dohledatelnost původu dat.",
+      "summary": "Konkrétní průchod celým řetězcem na reálném měření Icaros48 (1 °C): šablona Bronze → surový záznam icaros48-raw-1c → opravený Silver icaros48-silver-1c s vazbou is_derived_from → Gold kalibrace s DOI + příklad nevalidního měření 35 °C bez smazání.",
       "steps": [
         {
-          "heading": "1. Návrh FAIR šablon metadat (Templates)",
-          "text": "Jak vytvořit a verzovat Record/Extras šablony s pevnými jednotkami a sémantickými IRI, aby všechna měření v projektu měla konzistentní strukturu."
+          "heading": "1. Šablona sctest217-tpl-bronze-raw (/templates/1)",
+          "text": "Předem definuje povinná pole (project_id, sensor_model, sampling_rate_hz [Hz], temperature_c [°C], is_valid) s jednotkami a IRI, takže každé měření v projektu má jednotný formát."
         },
         {
-          "heading": "2. Vazby a graf původu dat (Links / Data Lineage)",
-          "text": "Propojování Bronze → Silver → Gold pomocí vazeb is_derived_from a vizualizace celého grafu závislostí v záložce Links."
+          "heading": "2. Bronze záznam icaros48-raw-1c (/records/1)",
+          "text": "Uchovává původní neměnný soubor 1 C.txt z Ophir Vega (1 °C, 15 Hz, is_valid = true). Do tohoto záznamu se nikdy zpětně nezasahuje."
         },
         {
-          "heading": "3. Práce s nevalidními měřeními bez mazání",
-          "text": "Místo fyzického mazání chybných souborů označení přes metadata is_valid=False a filtrování až při tvorbě odvozené Silver/Gold série."
+          "heading": "3. Silver záznam icaros48-silver-1c (/records/2) a vazba is_derived_from",
+          "text": "Obsahuje vyčištěnou časovou řadu 15 Hz (po CorrectTimeStampOphirVega.py) a v záložce Links nese směrovanou vazbu is_derived_from -> icaros48-raw-1c."
+        },
+        {
+          "heading": "4. Gold záznam icaros48-gold-kalibrace-v1 (/records/3)",
+          "text": "Navazuje na Silver záznam a ukládá výslednou metriku kalibrace (MAE = 3,57 °C), licenci CC-BY-4.0 i přidělené testovací DOI ze Zenodo Sandboxu."
+        },
+        {
+          "heading": "5. FAIR filtrování bez mazání: nevalidní měření 35 °C (/records/4)",
+          "text": "Měření icaros48-raw-35c-invalid (výpadek paprsku na 0 µW v 795,4–798,1 s) zůstává v Bronze vrstvě, ale má is_valid = false a vyplněný důvod invalid_reason – skripty ho automaticky vynechají při zachování auditní stopy."
         }
       ],
-      "code_example": "# Vytvoření směrované lineage vazby přes SDK:\ntb.kadi.link_records(\"icaros48-silver-1c\", \"icaros48-raw-1c\", name=\"is_derived_from\")"
+      "code_example": "# Vytvoření kompletního řetězce Bronze -> Silver -> Gold s lineage vazbami:\ntb.upload_bronze(\"data/1 C.txt\", identifier=\"icaros48-raw-1c\", title=\"Surové měření 1 °C\")\ntb.save_silver(\n    \"data_correctedTimeStamp/1 C.txt\",\n    identifier=\"icaros48-silver-1c\",\n    title=\"Opravená časová osa 15 Hz (1 °C)\",\n    derived_from=\"icaros48-raw-1c\",  # automaticky založí vazbu is_derived_from\n)"
     },
     {
       "id": "04-jupyter-zpet-do-kadi4mat",
