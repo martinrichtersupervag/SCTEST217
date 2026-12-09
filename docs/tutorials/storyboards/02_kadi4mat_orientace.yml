@@ -1,5 +1,4 @@
-# Scénář pro Video 2: Pohyb v Kadi4Mat (kolekce, záznamy, metadata, lineage, šablony)
-# Přihlašovací údaje se při spuštění předávají přes proměnné prostředí KADI_USER a KADI_PASS (nikdy do Gitu!).
+# Scénář pro Video 2 (v2): Pohyb v Kadi4Mat (bez bílých obrazovek, s rámečky a pomalým scrollováním)
 
 module_id: "02-kadi4mat-orientace"
 output_video: "docs/tutorials/videos/02_kadi4mat_orientace.mp4"
@@ -16,8 +15,11 @@ scenes:
       Horní lišta rozděluje celý systém na čtyři hlavní části: Records pro jednotlivá měření a výsledky,
       Collections pro hierarchii projektů, Templates pro FAIR šablony metadat a Groups pro sdílení v rámci katedry K217.
     actions:
-      - wait: 2
-      - highlight: "nav.navbar"
+      - wait: 1.5
+      - highlight:
+          selector: "nav.navbar"
+          label: "Hlavní menu: Records • Collections • Templates • Groups"
+        hold: 5.5
 
   - id: "02_kadi_collections"
     title: "2. Strom kolekcí – Medailonová architektura (Bronze / Silver / Gold)"
@@ -28,8 +30,14 @@ scenes:
       tři oddělené vrstvy: 01 Bronze pro surová neměnná data, 02 Silver pro vyčištěné a analyzované řady
       a 03 Gold pro finální datasety, modely a publikace.
     actions:
-      - wait: 2
-      - scroll_to: ".list-group, .card"
+      - wait: 1.5
+      - highlight:
+          selector: ".card, .list-group"
+          label: "Hierarchie kolekcí projektu Icaros 48"
+        hold: 4.0
+      - scroll_by: 320
+        duration_s: 2.2
+        label: "Posouváme níže na další kolekce"
 
   - id: "03_kadi_records"
     title: "3. Přehled záznamů (Records) a filtrování podle tagů"
@@ -39,21 +47,35 @@ scenes:
       Pomocí vyhledávacího pole a štítků, jako jsou bronze, silver nebo project:icaros48,
       lze během vteřiny vyfiltrovat přesně ta měření, se kterými chceme pracovat.
     actions:
-      - wait: 2
-      - highlight: "input[type='search'], input[name='query'], .input-group"
+      - wait: 1.2
+      - highlight:
+          selector: "input[type='search'], input[name='query'], .input-group"
+          label: "Vyhledávání a filtrování podle tagů"
+        hold: 4.5
+      - scroll_by: 280
+        duration_s: 2.2
+        label: "Posouváme na seznam záznamů"
 
   - id: "04_kadi_record_detail"
     title: "4. Detail záznamu – soubory, typovaná metadata Extras a jednotky"
-    url: "http://192.168.0.240/records"
+    url: "http://192.168.0.240/records/1"
     narration: >
       Po otevření konkrétního záznamu najdeme přiložené datové soubory v sekci Files
       a strukturovaná metadata v sekci Extras včetně fyzikálních jednotek a sémantických IRI odkazů.
       Každá úprava navíc vytváří novou revizi, takže historie experimentu zůstává plně dohledatelná.
     actions:
-      - wait: 1
-      - click: "a[href*='/records/']"
-      - wait: 2
-      - scroll_to: ".card-body"
+      - wait: 1.2
+      - highlight:
+          selector: ".nav-tabs, .card-header"
+          label: "Záložky záznamu: Overview • Files • Links • Revisions"
+        hold: 3.5
+      - scroll_by: 360
+        duration_s: 2.2
+        label: "Posouváme na strukturovaná metadata Extras"
+      - highlight:
+          selector: ".list-group, .card-body"
+          label: "Typovaná metadata s jednotkami (°C, Hz)"
+        hold: 4.5
 
   - id: "05_kadi_templates"
     title: "5. FAIR šablony metadat (Templates) pro jednotná měření"
@@ -63,7 +85,11 @@ scenes:
       Při zakládání nového záznamu stačí šablonu vybrat a všechna povinná pole včetně jednotek a ontologií
       se předvyplní automaticky.
     actions:
-      - wait: 3
+      - wait: 1.2
+      - highlight:
+          selector: ".card, .list-group"
+          label: "Šablony SCTEST217 (Bronze, Silver, Gold)"
+        hold: 5.5
 
   - id: "06_kadi_groups_export"
     title: "6. Sdílení v týmu (Groups) a export záznamů"
@@ -73,4 +99,8 @@ scenes:
       Libovolný záznam nebo celou kolekci lze kdykoli exportovat do formátu RO-Crate, JSON nebo PDF,
       nebo publikovat nanečisto do našeho lokálního Zenodo Sandboxu.
     actions:
-      - wait: 3
+      - wait: 1.2
+      - highlight:
+          selector: ".card, main"
+          label: "Týmové skupiny a oprávnění K217"
+        hold: 5.5

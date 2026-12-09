@@ -1,12 +1,12 @@
 """Univerzální generátor výukových videí SCTEST217 (Playwright + edge-tts + ffmpeg).
 
-Podporuje:
-- automatické přihlášení do Kadi4Mat (přes proměnné prostředí KADI_USER / KADI_PASS),
-- akce ve scénáři: `wait`, `scroll_to`, `click`, `highlight` (červené zvýraznění prvku),
-- český neurální hlas (`edge-tts`) + časované titulky `.vtt` + H.264/AAC `.mp4` (1920x1080).
-
-Použití na CT 312:
-    /opt/sctest217/.venv/bin/python docs/tutorials/build_video.py docs/tutorials/storyboards/02_kadi4mat_orientace.yml
+Vylepšená verze v2:
+- Automaticky ořízne počáteční bílou načítací obrazovku (`-ss load_trim_s`), takže každá
+  scéna začíná rovnou na 100% vykreslené stránce.
+- Delší klidná doba zobrazení hotové stránky (+2,0 s po skončení komentáře).
+- Výrazné červené orámování s popiskem (`highlight`) pro bod, o kterém se mluví.
+- Pomalé, plynulé scrollování (2,2 s) s jasně viditelnou pulzující šipkou na pravém okraji
+  (`▼ Posouváme dolů`), aby bylo vždy patrné odkud kam se přechází.
 """
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ import asyncio
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import edge_tts
 import yaml
@@ -50,7 +51,7 @@ def fmt_vtt_time(seconds: float) -> str:
 
 
 async def synth_tts(text: str, voice: str, out_mp3: Path) -> None:
-    communicate = edge_tts.Communicate(text.strip(), voice=voice, rate="+0%")
+    communicate = edge_tts.Communicate(text.strip(), voice=voice, rate="-4%")
     await communicate.save(str(out_mp3))
 
 
@@ -60,7 +61,7 @@ def create_kadi_storage_state(login_url: str, username: str, password: str, stat
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1920, "height": 1080})
         page = context.new_page()
-        page.set_default_timeout(20000)
+        page.set_default_timeout(25000)
         page.goto(login_url, wait_until="networkidle")
         page.fill('input[name="username"]', username)
         page.fill('input[name="password"]', password)
@@ -69,6 +70,136 @@ def create_kadi_storage_state(login_url: str, username: str, password: str, stat
         context.storage_state(path=str(state_path))
         context.close()
         browser.close()
+
+
+_OVERLAY_HELPERS_JS = r"""
+() => {
+  if (window.__sctest217Helpers) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    @keyframes sc217Pulse {
+      0%, 100% { transform: translateY(0); box-shadow: 0 8px 24px rgba(37,99,235,0.45); }
+      50% { transform: translateY(8px); box-shadow: 0 12px 30px rgba(37,99,235,0.75); }
+    }
+    .sc217-highlight-box {
+      position: fixed;
+      pointer-events: none;
+      z-index: 999990;
+      border: 4px solid #ef4444;
+      border-radius: 10px;
+      background: rgba(254, 240, 138, 0.14);
+      box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.22);
+      transition: all 0.35s ease;
+    }
+    .sc217-highlight-label {
+      position: absolute;
+      top: -36px;
+      left: 0;
+      background: #dc2626;
+      color: #ffffff;
+      padding: 4px 12px;
+      border-radius: 6px;
+      font-family: system-ui, sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .sc217-scroll-indicator {
+      position: fixed;
+      right: 28px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 999995;
+      background: rgba(37, 99, 235, 0.94);
+      color: #fff;
+      padding: 16px 18px;
+      border-radius: 14px;
+      font-family: system-ui, sans-serif;
+      font-size: 18px;
+      font-weight: 700;
+      text-align: center;
+      display: none;
+      animation: sc217Pulse 0.9s infinite ease-in-out;
+    }
+  `;
+  document.head.appendChild(style);
+
+  const ind = document.createElement('div');
+  ind.id = 'sc217-scroll-ind';
+  ind.className = 'sc217-scroll-indicator';
+  document.body.appendChild(ind);
+
+  window.__sctest217Helpers = {
+    clearHighlights() {
+      document.querySelectorAll('.sc217-highlight-box').forEach(e => e.remove());
+    },
+    highlight(selector, label) {
+      this.clearHighlights();
+      const el = document.querySelector(selector);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      if (r.width < 5 || r.height < 5) return false;
+      const box = document.createElement('div');
+      box.className = 'sc217-highlight-box';
+      const pad = 6;
+      const top = Math.max(4, r.top - pad);
+      const left = Math.max(4, r.left - pad);
+      const width = Math.min(window.innerWidth - left - 8, r.width + pad * 2);
+      const height = Math.min(window.innerHeight - top - 8, r.height + pad * 2);
+      box.style.top = top + 'px';
+      box.style.left = left + 'px';
+      box.style.width = width + 'px';
+      box.style.height = height + 'px';
+      if (label) {
+        const tag = document.createElement('div');
+        tag.className = 'sc217-highlight-label';
+        tag.textContent = label;
+        if (top < 42) tag.style.top = '6px';
+        box.appendChild(tag);
+      }
+      document.body.appendChild(box);
+      return true;
+    },
+    async slowScrollTo(targetY, durationMs, directionText) {
+      this.clearHighlights();
+      const startY = window.scrollY;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const endY = Math.max(0, Math.min(maxScroll, targetY));
+      if (Math.abs(endY - startY) < 15) return;
+
+      const ind = document.getElementById('sc217-scroll-ind');
+      const goingDown = endY > startY;
+      ind.innerHTML = goingDown
+        ? `<div style="font-size:32px;line-height:1;">▼</div><div>${directionText || 'Posouváme dolů'}</div>`
+        : `<div style="font-size:32px;line-height:1;">▲</div><div>${directionText || 'Posouváme nahoru'}</div>`;
+      ind.style.display = 'block';
+
+      await new Promise(r => setTimeout(r, 450));
+      const t0 = performance.now();
+      await new Promise(resolve => {
+        function step(now) {
+          const p = Math.min(1, (now - t0) / durationMs);
+          const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+          window.scrollTo(0, startY + (endY - startY) * ease);
+          if (p < 1) requestAnimationFrame(step);
+          else resolve();
+        }
+        requestAnimationFrame(step);
+      });
+      await new Promise(r => setTimeout(r, 450));
+      ind.style.display = 'none';
+    },
+    async slowScrollToSelector(selector, durationMs, directionText) {
+      const el = document.querySelector(selector);
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const targetY = window.scrollY + rect.top - 140;
+      await this.slowScrollTo(targetY, durationMs, directionText);
+    }
+  };
+}
+"""
 
 
 def record_scene_video(
@@ -80,7 +211,8 @@ def record_scene_video(
     height: int,
     work_dir: Path,
     storage_state: Optional[Path] = None,
-) -> Path:
+) -> Tuple[Path, float]:
+    """Nahraje scénu a vrátí (cesta_k_webm, počet_sekund_načítání_k_oříznutí)."""
     rec_dir = work_dir / "rec"
     rec_dir.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
@@ -92,20 +224,27 @@ def record_scene_video(
         }
         if storage_state and storage_state.is_file():
             ctx_kwargs["storage_state"] = str(storage_state)
+
+        rec_start = time.monotonic()
         context = browser.new_context(**ctx_kwargs)
         page = context.new_page()
-        page.set_default_timeout(20000)
+        page.set_default_timeout(25000)
+
         try:
             page.goto(url, wait_until="networkidle")
         except Exception:
             page.goto(url, wait_until="domcontentloaded")
 
-        # Zavři případný vestavěný anglický Kadi4Mat Tour modal, pokud by vyskočil
+        # Počkej na úplné dokreslení Vue/JS komponent (žádná bílá obrazovka!)
+        page.wait_for_timeout(1600)
+
+        # Zavři případný vestavěný anglický Kadi4Mat Tour modal
         page.evaluate(
             """() => {
                 document.querySelectorAll('.shepherd-cancel-icon, .tour-close').forEach(el => el.click());
             }"""
         )
+        page.evaluate(_OVERLAY_HELPERS_JS)
 
         # Spodní informační lišta scény (lower-third)
         page.evaluate(
@@ -114,67 +253,88 @@ def record_scene_video(
                 bar.id = 'sctest217-banner';
                 bar.textContent = titleText;
                 Object.assign(bar.style, {
-                    position: 'fixed', left: '32px', bottom: '28px', zIndex: '999999',
+                    position: 'fixed', left: '32px', bottom: '24px', zIndex: '999999',
                     background: 'rgba(15, 23, 42, 0.92)', color: '#ffffff',
-                    padding: '14px 24px', borderRadius: '10px',
-                    fontFamily: 'system-ui, sans-serif', fontSize: '24px', fontWeight: '600',
+                    padding: '13px 22px', borderRadius: '10px',
+                    fontFamily: 'system-ui, sans-serif', fontSize: '22px', fontWeight: '600',
                     borderLeft: '6px solid #3b82f6', boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
                 });
                 document.body.appendChild(bar);
             }""",
             title,
         )
+        page.wait_for_timeout(250)
 
-        elapsed = 0.0
+        # Od tohoto okamžiku je stránka 100% vykreslená – předchozí čas načítání ořízneme!
+        load_trim_s = max(0.0, time.monotonic() - rec_start)
+
+        # Krátký úvodní klidný záběr na hotovou stránku (1,0 s)
+        page.wait_for_timeout(1000)
+        elapsed = 1.0
+
         for act in actions or []:
             if "wait" in act:
                 sec = float(act["wait"])
                 page.wait_for_timeout(int(sec * 1000))
                 elapsed += sec
-            elif "scroll_to" in act:
-                sel = str(act["scroll_to"])
-                page.evaluate(
-                    """(s) => {
-                        const el = document.querySelector(s);
-                        if (el) el.scrollIntoView({behavior: 'smooth', block: 'center'});
-                    }""",
-                    sel,
-                )
-                page.wait_for_timeout(1200)
-                elapsed += 1.2
             elif "highlight" in act:
-                sel = str(act["highlight"])
+                spec_h = act["highlight"]
+                if isinstance(spec_h, dict):
+                    sel = str(spec_h["selector"])
+                    lbl = str(spec_h.get("label", ""))
+                else:
+                    sel = str(spec_h)
+                    lbl = ""
+                page.evaluate("([s, l]) => window.__sctest217Helpers.highlight(s, l)", [sel, lbl])
+                hold = float(act.get("hold", 2.2))
+                page.wait_for_timeout(int(hold * 1000))
+                elapsed += hold
+            elif "scroll_to" in act:
+                spec_s = act["scroll_to"]
+                if isinstance(spec_s, dict):
+                    sel = str(spec_s["selector"])
+                    dur_ms = int(float(spec_s.get("duration_s", 2.2)) * 1000)
+                    lbl = str(spec_s.get("label", "Posouváme dolů"))
+                else:
+                    sel = str(spec_s)
+                    dur_ms = 2200
+                    lbl = "Posouváme dolů"
                 page.evaluate(
-                    """(s) => {
-                        const el = document.querySelector(s);
-                        if (el) {
-                            el.scrollIntoView({behavior: 'smooth', block: 'center'});
-                            el.style.outline = '4px solid #ef4444';
-                            el.style.outlineOffset = '4px';
-                            el.style.borderRadius = '6px';
-                        }
-                    }""",
-                    sel,
+                    "async ([s, d, l]) => await window.__sctest217Helpers.slowScrollToSelector(s, d, l)",
+                    [sel, dur_ms, lbl],
                 )
-                page.wait_for_timeout(1200)
-                elapsed += 1.2
+                elapsed += (dur_ms / 1000.0) + 0.9
+            elif "scroll_by" in act:
+                px = int(act["scroll_by"])
+                dur_ms = int(float(act.get("duration_s", 2.2)) * 1000)
+                lbl = str(act.get("label", "Posouváme dolů" if px > 0 else "Posouváme nahoru"))
+                page.evaluate(
+                    "async ([dy, d, l]) => await window.__sctest217Helpers.slowScrollTo(window.scrollY + dy, d, l)",
+                    [px, dur_ms, lbl],
+                )
+                elapsed += (dur_ms / 1000.0) + 0.9
             elif "click" in act:
                 sel = str(act["click"])
                 try:
+                    page.evaluate("([s, l]) => window.__sctest217Helpers.highlight(s, l)", [sel, "Klikáme zde"])
+                    page.wait_for_timeout(900)
                     page.locator(sel).first.click(timeout=5000)
                     page.wait_for_load_state("networkidle")
+                    page.wait_for_timeout(1200)
+                    page.evaluate(_OVERLAY_HELPERS_JS)
+                    elapsed += 2.1
                 except Exception:
                     pass
-                page.wait_for_timeout(1200)
-                elapsed += 1.2
 
-        remaining = max(1.0, duration_s - elapsed + 0.8)
+        # Delší klidné podržení hotové stránky po skončení komentáře (+2,2 s)
+        target_visual_s = duration_s + 2.2
+        remaining = max(2.2, target_visual_s - elapsed)
         page.wait_for_timeout(int(remaining * 1000))
 
         video_obj = page.video
         context.close()
         browser.close()
-        return Path(video_obj.path())
+        return Path(video_obj.path()), load_trim_s
 
 
 def build_from_storyboard(storyboard_path: Path) -> Path:
@@ -201,7 +361,7 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
             k_pass = os.environ.get("KADI_PASS", "").strip()
             if k_user and k_pass:
                 storage_state = tmp_dir / "kadi_state.json"
-                print(f"Přihlašuji Playwright do Kadi4Mat jako '{k_user}'...")
+                print(f"Přihlašuji Playwright do Kadi4Mat jako '{k_user}'...", flush=True)
                 create_kadi_storage_state(spec["kadi_login_url"], k_user, k_pass, storage_state)
 
         for idx, scene in enumerate(spec.get("scenes", []), 1):
@@ -209,7 +369,7 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
             title = scene.get("title", sid)
             url = scene["url"]
             narration = " ".join(str(scene["narration"]).split())
-            print(f"[{idx}/{len(spec['scenes'])}] Scéna '{sid}': generuji hlas + záznam {url}")
+            print(f"[{idx}/{len(spec['scenes'])}] Scéna '{sid}': hlas + záznam {url}", flush=True)
 
             s_dir = tmp_dir / sid
             s_dir.mkdir(parents=True, exist_ok=True)
@@ -217,7 +377,7 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
             asyncio.run(synth_tts(narration, voice, mp3_path))
             audio_dur = probe_duration_s(mp3_path)
 
-            raw_webm = record_scene_video(
+            raw_webm, load_trim_s = record_scene_video(
                 url=url,
                 title=title,
                 duration_s=audio_dur,
@@ -228,18 +388,24 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
                 storage_state=storage_state,
             )
 
+            # Audio začne po 0,4 s (aby divák nejprve klidně viděl stránku) a po komentáři zůstane +2,0 s tichý dojezd
+            audio_delay_ms = 400
+            target_dur = audio_dur + 2.4
             clip_mp4 = s_dir / f"{sid}.mp4"
-            target_dur = audio_dur + 0.6
             subprocess.run(
                 [
                     "ffmpeg",
                     "-y",
+                    "-ss",
+                    f"{load_trim_s:.3f}",
                     "-i",
                     str(raw_webm),
                     "-i",
                     str(mp3_path),
                     "-vf",
-                    f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,tpad=stop_mode=clone:stop_duration=3",
+                    f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,tpad=stop_mode=clone:stop_duration=4",
+                    "-af",
+                    f"adelay={audio_delay_ms}|{audio_delay_ms},apad=pad_dur=3",
                     "-c:v",
                     "libx264",
                     "-preset",
@@ -262,7 +428,7 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
             )
             scene_clips.append(clip_mp4)
 
-            vtt_cues.append(f"{fmt_vtt_time(cursor_s)} --> {fmt_vtt_time(cursor_s + audio_dur)}")
+            vtt_cues.append(f"{fmt_vtt_time(cursor_s + 0.4)} --> {fmt_vtt_time(cursor_s + 0.4 + audio_dur)}")
             vtt_cues.append(narration)
             vtt_cues.append("")
             cursor_s += target_dur
@@ -296,7 +462,7 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
     out_vtt.write_text("\n".join(vtt_cues), encoding="utf-8")
     total_dur = probe_duration_s(out_video)
     size_mb = out_video.stat().st_size / (1024 * 1024)
-    print(f"HOTOVO: {out_video} ({size_mb:.2f} MB, délka {total_dur:.1f} s) + titulky {out_vtt.name}")
+    print(f"HOTOVO: {out_video} ({size_mb:.2f} MB, délka {total_dur:.1f} s) + titulky {out_vtt.name}", flush=True)
     return out_video
 
 
