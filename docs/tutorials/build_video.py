@@ -1,23 +1,23 @@
 """Univerzální generátor výukových videí SCTEST217 (Playwright + edge-tts + ffmpeg).
 
-Použití na CT 312:
-    /opt/sctest217/.venv/bin/python docs/tutorials/build_video.py docs/tutorials/storyboards/01_sctest217_workflow.yml
+Podporuje:
+- automatické přihlášení do Kadi4Mat (přes proměnné prostředí KADI_USER / KADI_PASS),
+- akce ve scénáři: `wait`, `scroll_to`, `click`, `highlight` (červené zvýraznění prvku),
+- český neurální hlas (`edge-tts`) + časované titulky `.vtt` + H.264/AAC `.mp4` (1920x1080).
 
-Vytvoří:
-- finální 1920x1080 H.264/AAC video `.mp4` v `docs/tutorials/videos/`
-- časované české titulky `.vtt` vedle videa (automaticky načítané v `/tutorials`)
+Použití na CT 312:
+    /opt/sctest217/.venv/bin/python docs/tutorials/build_video.py docs/tutorials/storyboards/02_kadi4mat_orientace.yml
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import json
-import shutil
+import os
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import edge_tts
 import yaml
@@ -54,6 +54,23 @@ async def synth_tts(text: str, voice: str, out_mp3: Path) -> None:
     await communicate.save(str(out_mp3))
 
 
+def create_kadi_storage_state(login_url: str, username: str, password: str, state_path: Path) -> None:
+    """Přihlásí se do Kadi4Mat a uloží cookies/session pro všechny scény videa."""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(viewport={"width": 1920, "height": 1080})
+        page = context.new_page()
+        page.set_default_timeout(20000)
+        page.goto(login_url, wait_until="networkidle")
+        page.fill('input[name="username"]', username)
+        page.fill('input[name="password"]', password)
+        page.click('input[type="submit"], button[type="submit"]')
+        page.wait_for_load_state("networkidle")
+        context.storage_state(path=str(state_path))
+        context.close()
+        browser.close()
+
+
 def record_scene_video(
     url: str,
     title: str,
@@ -62,16 +79,20 @@ def record_scene_video(
     width: int,
     height: int,
     work_dir: Path,
+    storage_state: Optional[Path] = None,
 ) -> Path:
     rec_dir = work_dir / "rec"
     rec_dir.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        context = browser.new_context(
-            viewport={"width": width, "height": height},
-            record_video_dir=str(rec_dir),
-            record_video_size={"width": width, "height": height},
-        )
+        ctx_kwargs: Dict[str, Any] = {
+            "viewport": {"width": width, "height": height},
+            "record_video_dir": str(rec_dir),
+            "record_video_size": {"width": width, "height": height},
+        }
+        if storage_state and storage_state.is_file():
+            ctx_kwargs["storage_state"] = str(storage_state)
+        context = browser.new_context(**ctx_kwargs)
         page = context.new_page()
         page.set_default_timeout(20000)
         try:
@@ -79,7 +100,14 @@ def record_scene_video(
         except Exception:
             page.goto(url, wait_until="domcontentloaded")
 
-        # Přidá přehledný spodní titulek scény (lower-third) přímo do obrazu
+        # Zavři případný vestavěný anglický Kadi4Mat Tour modal, pokud by vyskočil
+        page.evaluate(
+            """() => {
+                document.querySelectorAll('.shepherd-cancel-icon, .tour-close').forEach(el => el.click());
+            }"""
+        )
+
+        # Spodní informační lišta scény (lower-third)
         page.evaluate(
             """(titleText) => {
                 const bar = document.createElement('div');
@@ -87,7 +115,7 @@ def record_scene_video(
                 bar.textContent = titleText;
                 Object.assign(bar.style, {
                     position: 'fixed', left: '32px', bottom: '28px', zIndex: '999999',
-                    background: 'rgba(15, 23, 42, 0.90)', color: '#ffffff',
+                    background: 'rgba(15, 23, 42, 0.92)', color: '#ffffff',
                     padding: '14px 24px', borderRadius: '10px',
                     fontFamily: 'system-ui, sans-serif', fontSize: '24px', fontWeight: '600',
                     borderLeft: '6px solid #3b82f6', boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
@@ -112,6 +140,31 @@ def record_scene_video(
                     }""",
                     sel,
                 )
+                page.wait_for_timeout(1200)
+                elapsed += 1.2
+            elif "highlight" in act:
+                sel = str(act["highlight"])
+                page.evaluate(
+                    """(s) => {
+                        const el = document.querySelector(s);
+                        if (el) {
+                            el.scrollIntoView({behavior: 'smooth', block: 'center'});
+                            el.style.outline = '4px solid #ef4444';
+                            el.style.outlineOffset = '4px';
+                            el.style.borderRadius = '6px';
+                        }
+                    }""",
+                    sel,
+                )
+                page.wait_for_timeout(1200)
+                elapsed += 1.2
+            elif "click" in act:
+                sel = str(act["click"])
+                try:
+                    page.locator(sel).first.click(timeout=5000)
+                    page.wait_for_load_state("networkidle")
+                except Exception:
+                    pass
                 page.wait_for_timeout(1200)
                 elapsed += 1.2
 
@@ -141,6 +194,16 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
 
     with tempfile.TemporaryDirectory(prefix="sctest217_vid_") as tmp:
         tmp_dir = Path(tmp)
+
+        storage_state: Optional[Path] = None
+        if spec.get("kadi_login_url"):
+            k_user = os.environ.get("KADI_USER", "").strip()
+            k_pass = os.environ.get("KADI_PASS", "").strip()
+            if k_user and k_pass:
+                storage_state = tmp_dir / "kadi_state.json"
+                print(f"Přihlašuji Playwright do Kadi4Mat jako '{k_user}'...")
+                create_kadi_storage_state(spec["kadi_login_url"], k_user, k_pass, storage_state)
+
         for idx, scene in enumerate(spec.get("scenes", []), 1):
             sid = scene.get("id", f"scene_{idx:02d}")
             title = scene.get("title", sid)
@@ -162,6 +225,7 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
                 width=width,
                 height=height,
                 work_dir=s_dir,
+                storage_state=storage_state,
             )
 
             clip_mp4 = s_dir / f"{sid}.mp4"
