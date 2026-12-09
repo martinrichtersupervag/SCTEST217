@@ -1,0 +1,34 @@
+---
+# ==============================================================================
+# SCTEST217 – Bezpečné smazání jedné projektové LXC instance (jádro zůstává!)
+# Příklad:
+#   ansible-playbook ansible/playbooks/destroy_project.yml -e @projects/icaros48.yml
+# ==============================================================================
+
+- name: "1. Zastavení a smazání projektového LXC CT {{ project_ctid }}"
+  hosts: "{{ project_pve_node | default(project_default_pve_node) }}"
+  become: true
+  tasks:
+    - name: "Zastavení a purge LXC CT {{ project_ctid }}"
+      ansible.builtin.shell: |
+        set -e
+        if pct status {{ project_ctid }} >/dev/null 2>&1; then
+          pct stop {{ project_ctid }} --skiplock 2>/dev/null || true
+          pct destroy {{ project_ctid }} --purge --force
+          echo "DESTROYED"
+        else
+          echo "NOT_FOUND"
+        fi
+      register: destroy_out
+      changed_when: "'DESTROYED' in destroy_out.stdout"
+
+- name: "2. Odregistrování projektu {{ project_id }} ze SCTEST217 Core"
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: "DELETE /api/v1/projects/{{ project_id }}"
+      ansible.builtin.uri:
+        url: "http://{{ core_ip }}:{{ core_port }}/api/v1/projects/{{ project_id }}"
+        method: DELETE
+        status_code: [200, 404]
+      ignore_errors: true

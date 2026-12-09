@@ -1,0 +1,18 @@
+---
+# ==============================================================================
+# SCTEST217 – Volitelné kompletní odstranění sdíleného jádra (CT 311 a CT 312) na hermes
+# ==============================================================================
+
+- name: "Smazání CT 311 (sctest217-kadi) a CT 312 (sctest217-core) na pve_hermes"
+  hosts: pve_hermes
+  become: true
+  tasks:
+    - name: "Purge Core LXC kontejnerů"
+      ansible.builtin.shell: |
+        if pct status {{ item }} >/dev/null 2>&1; then
+          pct stop {{ item }} --skiplock 2>/dev/null || true
+          pct destroy {{ item }} --purge --force
+        fi
+      loop:
+        - 311
+        - 312

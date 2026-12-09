@@ -1,0 +1,71 @@
+---
+- name: "Vytvoření adresářové struktury /opt/kadi a /opt/sctest217"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ kadi_base_dir }}/infra"
+    - "{{ kadi_base_dir }}/storage/uploads"
+    - "{{ kadi_base_dir }}/storage/data"
+    - "{{ kadi_base_dir }}/config"
+    - "{{ sctest217_src_dir }}"
+    - "{{ sctest217_data_dir }}"
+    - "{{ sctest217_logs_dir }}"
+
+- name: "Synchronizace zdrojového kódu SCTEST217 do /opt/sctest217/src"
+  ansible.builtin.shell: |
+    rsync -a --delete --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
+      -e "ssh -o StrictHostKeyChecking=no" \
+      "{{ playbook_dir }}/../../" "root@{{ ansible_host }}:{{ sctest217_src_dir }}/"
+  delegate_to: localhost
+
+- name: "Kopírování Docker Compose konfigurace Kadi4Mat"
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../compose/kadi/"
+    dest: "{{ kadi_base_dir }}/infra/"
+    mode: "0755"
+
+- name: "Vygenerování .env souboru pro Kadi4Mat"
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ kadi_base_dir }}/infra/.env"
+    mode: "0600"
+
+- name: "Spuštění Docker Compose stacku Kadi4Mat"
+  ansible.builtin.shell: |
+    cd {{ kadi_base_dir }}/infra
+    docker compose up -d --build
+  changed_when: true
+
+- name: "Čekání na dostupnost Kadi4Mat (port 80 a 5000)"
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ item }}"
+    state: started
+    delay: 5
+    timeout: 180
+  loop:
+    - "{{ kadi_port }}"
+    - 5000
+
+- name: "Inicializace databáze Kadi4Mat, indexů a správce"
+  ansible.builtin.shell: |
+    cd {{ kadi_base_dir }}/infra
+    docker compose exec -T web kadi db upgrade || docker compose exec -T web kadi db init || true
+    docker compose exec -T web kadi search init || true
+    docker compose exec -T web kadi users create -u {{ vault_kadi_admin_user }} -e {{ vault_kadi_admin_email }} -d "SCTEST217 Admin" -y || true
+    docker compose exec -T web kadi users sysadmin {{ vault_kadi_admin_user }} -y || true
+  changed_when: false
+
+- name: "Instalace balíčku sctest217 a spuštění FAIR Core Seed v Kadi4Mat"
+  ansible.builtin.shell: |
+    if [ ! -d {{ sctest217_base_dir }}/.venv ]; then
+      python3 -m venv {{ sctest217_base_dir }}/.venv
+      {{ sctest217_base_dir }}/.venv/bin/pip install --upgrade pip
+    fi
+    {{ sctest217_base_dir }}/.venv/bin/pip install -q -e {{ sctest217_src_dir }}
+    SCTEST217_KADI_HOST="http://127.0.0.1:{{ kadi_port }}" \
+    SCTEST217_KADI_PAT="{{ vault_kadi_pat }}" \
+    {{ sctest217_base_dir }}/.venv/bin/sctest217 seed-core || true
+  changed_when: false

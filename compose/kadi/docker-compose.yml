@@ -1,0 +1,150 @@
+# ==============================================================================
+# Kadi4Mat Complete Docker Compose Deployment for ICAROS (LXC 270)
+# ==============================================================================
+
+services:
+  # 1. PostgreSQL Database for Kadi4Mat RDM
+  db:
+    image: postgres:16-alpine
+    container_name: kadi_db
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kadi}
+      POSTGRES_USER: ${POSTGRES_USER:-kadi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-IcarosKadiSecure2026}
+    volumes:
+      - kadi_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kadi} -d ${POSTGRES_DB:-kadi}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 2. Redis for Caching and Celery Task Broker
+  redis:
+    image: redis:7-alpine
+    container_name: kadi_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - kadi_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 3. Elasticsearch for Full-text Search, Metadata Indexing and Filtering
+  search:
+    image: elasticsearch:7.17.24
+    container_name: kadi_search
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    volumes:
+      - kadi_search_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q 'status'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # 4. Kadi4Mat Web Application (Flask / Gunicorn)
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: icaros/kadi:latest
+    container_name: kadi_web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      search:
+        condition: service_healthy
+    environment:
+      - KADI_CONFIG_FILE=/opt/kadi/config/kadi.py
+      - SERVER_NAME=${SERVER_NAME:-192.168.0.250}
+      - SQLALCHEMY_DATABASE_URI=postgresql://${POSTGRES_USER:-kadi}:${POSTGRES_PASSWORD:-IcarosKadiSecure2026}@db:5432/${POSTGRES_DB:-kadi}
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - SEARCH_HOST=http://search:9200
+      - ELASTICSEARCH_HOST=http://search:9200
+    volumes:
+      - kadi_storage_data:/opt/kadi/storage
+      - ./config/kadi.py:/opt/kadi/config/kadi.py:ro
+    ports:
+      - "5000:5000"
+
+  # 5. Kadi4Mat Celery Worker (Background tasks & chunked file processing)
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: icaros/kadi:latest
+    container_name: kadi_worker
+    restart: unless-stopped
+    command: ["kadi", "celery", "worker", "-l", "info"]
+    depends_on:
+      - web
+    environment:
+      - KADI_CONFIG_FILE=/opt/kadi/config/kadi.py
+      - SERVER_NAME=${SERVER_NAME:-192.168.0.250}
+      - SQLALCHEMY_DATABASE_URI=postgresql://${POSTGRES_USER:-kadi}:${POSTGRES_PASSWORD:-IcarosKadiSecure2026}@db:5432/${POSTGRES_DB:-kadi}
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - SEARCH_HOST=http://search:9200
+      - ELASTICSEARCH_HOST=http://search:9200
+    volumes:
+      - kadi_storage_data:/opt/kadi/storage
+      - ./config/kadi.py:/opt/kadi/config/kadi.py:ro
+
+  # 6. Kadi4Mat Celery Beat (Periodic jobs)
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: icaros/kadi:latest
+    container_name: kadi_beat
+    restart: unless-stopped
+    command: ["kadi", "celery", "beat", "-l", "info"]
+    depends_on:
+      - web
+    environment:
+      - KADI_CONFIG_FILE=/opt/kadi/config/kadi.py
+      - SERVER_NAME=${SERVER_NAME:-192.168.0.250}
+      - SQLALCHEMY_DATABASE_URI=postgresql://${POSTGRES_USER:-kadi}:${POSTGRES_PASSWORD:-IcarosKadiSecure2026}@db:5432/${POSTGRES_DB:-kadi}
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - SEARCH_HOST=http://search:9200
+      - ELASTICSEARCH_HOST=http://search:9200
+    volumes:
+      - kadi_storage_data:/opt/kadi/storage
+      - ./config/kadi.py:/opt/kadi/config/kadi.py:ro
+
+  # 7. Nginx Reverse Proxy (Port 80)
+  proxy:
+    image: nginx:alpine
+    container_name: kadi_proxy
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - kadi_storage_data:/opt/kadi/storage:ro
+
+volumes:
+  kadi_db_data:
+  kadi_redis_data:
+  kadi_search_data:
+  kadi_storage_data:

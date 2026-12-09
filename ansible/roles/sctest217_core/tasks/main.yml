@@ -1,0 +1,59 @@
+---
+- name: "Vytvoření adresářů pro SCTEST217 Core"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ sctest217_src_dir }}"
+    - "{{ sctest217_data_dir }}"
+    - "{{ sctest217_logs_dir }}"
+
+- name: "Synchronizace zdrojového kódu SCTEST217 na sctest217-core"
+  ansible.builtin.shell: |
+    rsync -a --delete --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
+      -e "ssh -o StrictHostKeyChecking=no" \
+      "{{ playbook_dir }}/../../" "root@{{ ansible_host }}:{{ sctest217_src_dir }}/"
+  delegate_to: localhost
+
+- name: "Instalace balíčku sctest217 a systemd služby sctest217-core (:8501)"
+  ansible.builtin.shell: |
+    if [ ! -d {{ sctest217_base_dir }}/.venv ]; then
+      python3 -m venv {{ sctest217_base_dir }}/.venv
+      {{ sctest217_base_dir }}/.venv/bin/pip install --upgrade pip
+    fi
+    {{ sctest217_base_dir }}/.venv/bin/pip install -q -e {{ sctest217_src_dir }}
+
+    cat > /etc/systemd/system/sctest217-core.service << 'EOF'
+    [Unit]
+    Description=SCTEST217 Core Dashboard & Multi-Project Registry (Port 8501)
+    After=network.target
+
+    [Service]
+    Type=simple
+    WorkingDirectory={{ sctest217_src_dir }}
+    Environment="PYTHONUNBUFFERED=1"
+    Environment="SCTEST217_CORE_PORT={{ core_port | default(8501) }}"
+    Environment="SCTEST217_KADI_HOST=http://{{ kadi_ip }}:{{ kadi_port }}"
+    Environment="SCTEST217_KADI_PAT={{ vault_kadi_pat }}"
+    Environment="SCTEST217_ZENODO_URL=http://{{ kadi_ip }}:{{ zenodo_sandbox_port }}"
+    Environment="SCTEST217_ZENODO_TOKEN={{ vault_zenodo_sandbox_token }}"
+    Environment="SCTEST217_STATE_DB={{ sctest217_data_dir }}/sctest217_registry.sqlite3"
+    ExecStart={{ sctest217_base_dir }}/.venv/bin/python -m sctest217.core_server.app
+    Restart=always
+    RestartSec=3
+
+    [Install]
+    WantedBy=multi-user.target
+    EOF
+    systemctl daemon-reload
+    systemctl enable --now sctest217-core
+  changed_when: false
+
+- name: "Čekání na dostupnost SCTEST217 Core (:8501)"
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ core_port | default(8501) }}"
+    state: started
+    delay: 1
+    timeout: 60

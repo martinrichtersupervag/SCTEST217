@@ -1,0 +1,126 @@
+{
+  "version": "3.0.0",
+  "description": "Mapování ontologií QUDT (veličiny a jednotky) a SOSA/SSN (senzory a pozorování) na sémantické IRI v Kadi4Mat šablonách",
+  "namespaces": {
+    "qudt_qk": "http://qudt.org/vocab/quantitykind/",
+    "qudt_unit": "http://qudt.org/vocab/unit/",
+    "sosa": "http://www.w3.org/ns/sosa/",
+    "ssn": "http://www.w3.org/ns/ssn/",
+    "dcterms": "http://purl.org/dc/terms/",
+    "prov": "http://www.w3.org/ns/prov#"
+  },
+  "quantities": {
+    "load_weight_g": {
+      "key": "load_weight_g",
+      "label_cs": "Hmotnost zátěže (závaží)",
+      "term_iri": "http://qudt.org/vocab/quantitykind/Mass",
+      "unit": "g",
+      "unit_iri": "http://qudt.org/vocab/unit/GM",
+      "type": "float"
+    },
+    "target_temp_c": {
+      "key": "target_temp_c",
+      "label_cs": "Teplota okolí / lázně",
+      "term_iri": "http://qudt.org/vocab/quantitykind/Temperature",
+      "unit": "°C",
+      "unit_iri": "http://qudt.org/vocab/unit/DEG_C",
+      "type": "float"
+    },
+    "sampling_rate_hz": {
+      "key": "sampling_rate_hz",
+      "label_cs": "Vzorkovací frekvence",
+      "term_iri": "http://qudt.org/vocab/quantitykind/Frequency",
+      "unit": "Hz",
+      "unit_iri": "http://qudt.org/vocab/unit/HZ",
+      "type": "float"
+    },
+    "optical_power_mw": {
+      "key": "optical_power_mw",
+      "label_cs": "Optický výkon (S0)",
+      "term_iri": "http://qudt.org/vocab/quantitykind/Power",
+      "unit": "mW",
+      "unit_iri": "http://qudt.org/vocab/unit/MilliW",
+      "type": "float"
+    },
+    "duration_s": {
+      "key": "duration_s",
+      "label_cs": "Doba trvání měření",
+      "term_iri": "http://qudt.org/vocab/quantitykind/Time",
+      "unit": "s",
+      "unit_iri": "http://qudt.org/vocab/unit/SEC",
+      "type": "float"
+    },
+    "wavelength_nm": {
+      "key": "wavelength_nm",
+      "label_cs": "Vlnová délka zdroje",
+      "term_iri": "http://qudt.org/vocab/quantitykind/Wavelength",
+      "unit": "nm",
+      "unit_iri": "http://qudt.org/vocab/unit/NanoM",
+      "type": "float"
+    },
+    "degree_of_polarization_pct": {
+      "key": "degree_of_polarization_pct",
+      "label_cs": "Stupeň polarizace (DOP)",
+      "term_iri": "http://qudt.org/vocab/quantitykind/DimensionlessRatio",
+      "unit": "%",
+      "unit_iri": "http://qudt.org/vocab/unit/PERCENT",
+      "type": "float"
+    }
+  },
+  "sosa_properties": {
+    "sensor_id": {
+      "key": "sensor_id",
+      "label_cs": "Identifikátor optovláknového senzoru",
+      "term_iri": "http://www.w3.org/ns/sosa/Sensor",
+      "type": "str"
+    },
+    "sensor_mounting": {
+      "key": "sensor_mounting",
+      "label_cs": "Uložení senzoru (odkryto / zakryto)",
+      "term_iri": "http://www.w3.org/ns/ssn/Deployment",
+      "allowed_values": ["odkryto", "zakryto"],
+      "type": "str"
+    },
+    "instrument_model": {
+      "key": "instrument_model",
+      "label_cs": "Měřicí přístroj (VEGA PD300-IR / StarLab / PAX Polarimetr)",
+      "term_iri": "http://www.w3.org/ns/sosa/madeBySensor",
+      "type": "str"
+    },
+    "primary_phenomenon": {
+      "key": "primary_phenomenon",
+      "label_cs": "Sledovaný fyzikální jev",
+      "term_iri": "http://www.w3.org/ns/sosa/observedProperty",
+      "allowed_values": ["static_load", "thermal", "polarization", "baseline_reference", "dynamic_impact"],
+      "type": "str"
+    },
+    "observation_time": {
+      "key": "measured_date",
+      "label_cs": "Datum a čas pozorování",
+      "term_iri": "http://www.w3.org/ns/sosa/resultTime",
+      "type": "str"
+    }
+  },
+  "lineage_relations": {
+    "is_derived_from": {
+      "name": "is_derived_from",
+      "term_iri": "http://www.w3.org/ns/prov#wasDerivedFrom",
+      "description": "Odvozený záznam (Silver analýza z Bronze měření, Preset ze Silver analýz, Model z Presetu, Kvantizovaný model z Modelu)"
+    },
+    "based_on_template": {
+      "name": "based_on_template",
+      "term_iri": "http://purl.org/dc/terms/source",
+      "description": "Experimentální Jupyter notebook (Režim A Fork) odvozený ze šablony v 00_TEMPLATES_CODE"
+    },
+    "uses_model": {
+      "name": "uses_model",
+      "term_iri": "http://www.w3.org/ns/prov#used",
+      "description": "Vazba na použitou architekturu nebo předtrénovaný model"
+    },
+    "trained_on": {
+      "name": "trained_on",
+      "term_iri": "http://www.w3.org/ns/sosa/hosts",
+      "description": "Vazba natrénovaného modelu na výpočetní uzel (NVIDIA B200 / Dell R430)"
+    }
+  }
+}

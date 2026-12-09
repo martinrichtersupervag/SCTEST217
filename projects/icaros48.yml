@@ -1,0 +1,23 @@
+# Manifest projektu pro vytvoření samostatné projektové LXC instance v SCTEST217
+# Spuštění:
+#   ansible-playbook ansible/playbooks/create_project.yml -e @../projects/icaros48.yml
+
+project_id: "icaros48"
+project_title: "Icaros48 – Teplotní odezva optického vlákna (0–46 °C)"
+project_description: "Analýza časových řad Ophir Vega PD300-IR (15 Hz) a kalibrace teplotní odezvy."
+project_profile: "timeseries_optical"
+
+# Přiřazení LXC kontejneru na Proxmox uzlu pve_hermes (192.168.0.232)
+project_pve_node: "pve_hermes"
+project_ctid: 320
+project_ip: "192.168.0.245"
+project_cidr: "192.168.0.245/24"
+project_cores: 2
+project_memory: 2048
+project_disk_gb: 20
+project_onboot: 0
+
+# Extra Python balíčky projektu (kromě základního notebook stacku a sctest217 SDK)
+project_extra_pip_packages:
+  - "PyWavelets>=1.6.0"
+  - "ipywidgets>=8.0.0"

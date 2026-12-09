@@ -1,0 +1,43 @@
+---
+- name: "Vytvoření perzistentního úložiště pro Lokální Zenodo Sandbox (:8095)"
+  ansible.builtin.file:
+    path: "{{ sctest217_data_dir }}/zenodo_sandbox"
+    state: directory
+    mode: "0755"
+
+- name: "Nasazení systemd služby sctest217-zenodo-sandbox (:8095)"
+  ansible.builtin.shell: |
+    if [ ! -d {{ sctest217_base_dir }}/.venv ]; then
+      python3 -m venv {{ sctest217_base_dir }}/.venv
+      {{ sctest217_base_dir }}/.venv/bin/pip install --upgrade pip
+      {{ sctest217_base_dir }}/.venv/bin/pip install -q -e {{ sctest217_src_dir }}
+    fi
+    cat > /etc/systemd/system/sctest217-zenodo-sandbox.service << 'EOF'
+    [Unit]
+    Description=SCTEST217 Local Zenodo Sandbox & Test DOI Server (Port 8095)
+    After=network.target
+
+    [Service]
+    Type=simple
+    WorkingDirectory={{ sctest217_src_dir }}
+    Environment="PYTHONUNBUFFERED=1"
+    Environment="SCTEST217_ZENODO_PORT={{ zenodo_sandbox_port | default(8095) }}"
+    Environment="SCTEST217_ZENODO_DATA_DIR={{ sctest217_data_dir }}/zenodo_sandbox"
+    ExecStart={{ sctest217_base_dir }}/.venv/bin/python -m sctest217.zenodo.sandbox_server
+    Restart=always
+    RestartSec=3
+
+    [Install]
+    WantedBy=multi-user.target
+    EOF
+    systemctl daemon-reload
+    systemctl enable --now sctest217-zenodo-sandbox
+  changed_when: false
+
+- name: "Čekání na dostupnost Lokálního Zenodo Sandboxu (:8095)"
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ zenodo_sandbox_port | default(8095) }}"
+    state: started
+    delay: 1
+    timeout: 60

@@ -1,0 +1,8 @@
+# Automaticky generováno Ansible rolí project_lxc (SCTEST217)
+SCTEST217_PROJECT_ID={{ project_id }}
+SCTEST217_PROJECT_TITLE="{{ project_title | default(project_id) }}"
+SCTEST217_KADI_HOST=http://{{ kadi_ip }}:{{ kadi_port }}
+SCTEST217_KADI_PAT={{ vault_kadi_pat }}
+SCTEST217_ZENODO_URL=http://{{ kadi_ip }}:{{ zenodo_sandbox_port }}
+SCTEST217_ZENODO_TOKEN={{ vault_zenodo_sandbox_token }}
+SCTEST217_CORE_URL=http://{{ core_ip }}:{{ core_port }}

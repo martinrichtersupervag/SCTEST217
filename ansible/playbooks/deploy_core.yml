@@ -1,0 +1,37 @@
+---
+# ==============================================================================
+# SCTEST217 – Nasazení sdíleného lehkého jádra na hermes (192.168.0.232)
+#   CT 311 (sctest217-kadi, 192.168.0.240): Kadi4Mat (:80) + Lokální Zenodo Sandbox (:8095)
+#   CT 312 (sctest217-core, 192.168.0.241): SCTEST217 Core Dashboard & Registry (:8501)
+# ==============================================================================
+
+- name: "1. Provisioning LXC CT 311 a CT 312 na Proxmox uzlu pve_hermes (192.168.0.232)"
+  hosts: pve_hermes
+  become: true
+  tags: [lxc, provision]
+  vars:
+    target_lxc_list: "{{ sctest217_core_containers }}"
+  roles:
+    - role: proxmox_lxc
+
+- name: "2. Instalace Docker CE na sctest217-kadi (CT 311)"
+  hosts: sctest217_kadi_nodes
+  become: true
+  tags: [docker, kadi4mat]
+  roles:
+    - role: docker
+
+- name: "3. Nasazení Kadi4Mat (:80) + Lokální Zenodo Sandbox (:8095) na CT 311"
+  hosts: sctest217_kadi_nodes
+  become: true
+  tags: [kadi4mat, zenodo_sandbox]
+  roles:
+    - role: kadi4mat
+    - role: zenodo_sandbox
+
+- name: "4. Nasazení SCTEST217 Core (:8501) na CT 312"
+  hosts: sctest217_core_nodes
+  become: true
+  tags: [core]
+  roles:
+    - role: sctest217_core

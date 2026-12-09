@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sctest217"
+version = "0.1.0"
+description = "SCTEST217 – Univerzální vědecký FAIR testbed katedry K217 (Kadi4Mat + Zenodo Sandbox + Core + Project LXC)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "requests>=2.31.0",
+    "kadi-apy>=0.40.0",
+    "pydantic>=2.0.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+]
+notebook = [
+    "numpy<2",
+    "scipy>=1.11.0",
+    "pandas>=2.0.0",
+    "matplotlib>=3.7.0",
+    "jupyterlab>=4.0.0",
+]
+
+[project.scripts]
+sctest217 = "sctest217.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"sctest217.kadi" = ["ontologies.json"]

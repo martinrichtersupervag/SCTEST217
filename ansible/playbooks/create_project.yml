@@ -1,0 +1,56 @@
+---
+# ==============================================================================
+# SCTEST217 – Vytvoření nové projektové LXC instance (Spoke)
+# Příklad spuštění:
+#   ansible-playbook ansible/playbooks/create_project.yml -e @projects/icaros48.yml
+# nebo inline:
+#   ansible-playbook ansible/playbooks/create_project.yml \
+#     -e project_id=icaros48 -e project_ctid=320 -e project_ip=192.168.0.245
+# ==============================================================================
+
+- name: "1. Vytvoření projektového LXC na zvoleném Proxmox uzlu"
+  hosts: "{{ project_pve_node | default(project_default_pve_node) }}"
+  become: true
+  vars:
+    target_lxc_list:
+      - ctid: "{{ project_ctid | int }}"
+        hostname: "sctest217-proj-{{ project_id | lower | regex_replace('[^a-z0-9-]', '-') }}"
+        storage: "{{ project_storage | default(project_default_storage) }}"
+        ostemplate: "{{ project_ostemplate | default(project_default_ostemplate) }}"
+        ip: "{{ project_ip }}"
+        cidr: "{{ project_cidr | default(project_ip ~ '/24') }}"
+        cores: "{{ project_cores | default(project_default_cores) }}"
+        memory: "{{ project_memory | default(project_default_memory) }}"
+        swap: "{{ project_swap | default(project_default_swap) }}"
+        disk_gb: "{{ project_disk_gb | default(project_default_disk_gb) }}"
+        onboot: "{{ project_onboot | default(project_default_onboot) }}"
+        description: "SCTEST217 Project LXC – {{ project_id }} ({{ project_title | default(project_id) }})"
+  roles:
+    - role: proxmox_lxc
+
+- name: "2. Dynamická registrace nového projektového hosta do Ansible inventáře"
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: "Přidání projektového LXC do dočasné skupiny sctest217_target_project"
+      ansible.builtin.add_host:
+        name: "sctest217-proj-{{ project_id }}"
+        groups: sctest217_target_project
+        ansible_host: "{{ project_ip }}"
+        ansible_user: root
+        ansible_connection: ssh
+
+- name: "3. Konfigurace JupyterLabu, sctest217 SDK, Kadi4Mat kolekcí a registrace v Core"
+  hosts: sctest217_target_project
+  become: true
+  roles:
+    - role: project_lxc
+  post_tasks:
+    - name: "Výpis přístupových bodů pro projekt {{ project_id }}"
+      ansible.builtin.debug:
+        msg:
+          - "Projekt {{ project_id }} je připraven!"
+          - "JupyterLab:     http://{{ project_ip }}:{{ project_jupyter_port }}/lab?token={{ vault_jupyter_token }}"
+          - "Kadi4Mat:       http://{{ kadi_ip }}:{{ kadi_port }} (kolekce proj-{{ project_id | lower }})"
+          - "Zenodo Sandbox: http://{{ kadi_ip }}:{{ zenodo_sandbox_port }} (testovací DOI)"
+          - "SCTEST217 Core: http://{{ core_ip }}:{{ core_port }}"

@@ -1,0 +1,71 @@
+# ==============================================================================
+# Globální konfigurace SCTEST217 (Single-Node hermes: 192.168.0.232)
+# ==============================================================================
+
+pve_bridge: "vmbr0"
+pve_gateway: "192.168.0.1"
+pve_nameserver: "192.168.0.1 8.8.8.8"
+cluster_root_ssh_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICoPCiFkANgf3iyRFut+dGU9sVtkAIPXtn88JqErepzX root@hermes"
+
+# Sdílené jádro SCTEST217 na pve_hermes (192.168.0.232) – 2 lehké LXC kontejnery
+sctest217_core_containers:
+  - ctid: 311
+    hostname: "sctest217-kadi"
+    storage: "local-lvm"
+    ostemplate: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+    ip: "192.168.0.240"
+    cidr: "192.168.0.240/24"
+    cores: 4
+    memory: 3072
+    swap: 2048
+    disk_gb: 80
+    onboot: 1
+    description: "SCTEST217 Core CT 311 - Kadi4Mat FAIR RDM (:80) + Local Zenodo Sandbox (:8095)"
+  - ctid: 312
+    hostname: "sctest217-core"
+    storage: "local-lvm"
+    ostemplate: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+    ip: "192.168.0.241"
+    cidr: "192.168.0.241/24"
+    cores: 2
+    memory: 1024
+    swap: 1024
+    disk_gb: 25
+    onboot: 1
+    description: "SCTEST217 Core CT 312 - Multi-Project Registry, Web Dashboard (:8501) & RO-Crate"
+
+# Síťové adresy a porty sdíleného jádra
+kadi_ip: "192.168.0.240"
+core_ip: "192.168.0.241"
+
+kadi_port: 80
+zenodo_sandbox_port: 8095
+core_port: 8501
+project_jupyter_port: 8888
+
+# Cesty v kontejnerech
+sctest217_base_dir: "/opt/sctest217"
+sctest217_src_dir: "/opt/sctest217/src"
+sctest217_data_dir: "/opt/sctest217/data"
+sctest217_logs_dir: "/opt/sctest217/logs"
+kadi_base_dir: "/opt/kadi"
+es_java_opts: "-Xms384m -Xmx384m"
+
+# Výchozí parametry pro nově vytvářené projektové LXC instance na pve_hermes
+project_default_pve_node: "pve_hermes"
+project_default_storage: "local-lvm"
+project_default_ostemplate: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+project_default_cores: 2
+project_default_memory: 2048
+project_default_swap: 1024
+project_default_disk_gb: 20
+project_default_onboot: 0   # projekty se nespouští automaticky po rebootu Proxmoxu (šetří RAM)
+
+# Přístupové údaje (pro produkci přetížit šifrovaným ansible-vault)
+vault_kadi_admin_user: "admin"
+vault_kadi_admin_email: "martin.richter2@unob.cz"
+vault_kadi_admin_password: "Sctest217Admin!"
+vault_kadi_pat: "pat_sctest217_change_me_after_kadi_init"
+vault_pg_password: "Sctest217PgSecure!"
+vault_zenodo_sandbox_token: "sctest217_zenodo_sandbox_token"
+vault_jupyter_token: "sctest217"

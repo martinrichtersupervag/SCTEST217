@@ -1,0 +1,86 @@
+---
+- name: "Vytvoření adresářů projektu uvnitř Project LXC"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ sctest217_src_dir }}"
+    - "/opt/sctest217/project"
+    - "/opt/sctest217/project/notebooks"
+    - "/opt/sctest217/project/data"
+
+- name: "Synchronizace klientského SDK SCTEST217 do projektového LXC"
+  ansible.builtin.shell: |
+    rsync -a --delete --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
+      -e "ssh -o StrictHostKeyChecking=no" \
+      "{{ playbook_dir }}/../../" "root@{{ ansible_host }}:{{ sctest217_src_dir }}/"
+  delegate_to: localhost
+
+- name: "Vygenerování .env pro projekt {{ project_id }}"
+  ansible.builtin.template:
+    src: project_env.j2
+    dest: "/opt/sctest217/project/.env"
+    mode: "0600"
+
+- name: "Instalace Python prostředí, JupyterLabu, sctest217 SDK a extra balíčků projektu"
+  ansible.builtin.shell: |
+    set -e
+    if [ ! -d /opt/sctest217/.venv ]; then
+      python3 -m venv /opt/sctest217/.venv
+      /opt/sctest217/.venv/bin/pip install --upgrade pip
+    fi
+    /opt/sctest217/.venv/bin/pip install -q -e "{{ sctest217_src_dir }}[notebook]"
+    {% if project_extra_pip_packages is defined and project_extra_pip_packages | length > 0 %}
+    /opt/sctest217/.venv/bin/pip install -q {{ project_extra_pip_packages | map('quote') | join(' ') }}
+    {% endif %}
+  changed_when: false
+
+- name: "Založení systemd služby jupyterlab-project (:{{ project_jupyter_port }})"
+  ansible.builtin.shell: |
+    cat > /etc/systemd/system/sctest217-jupyter.service << 'EOF'
+    [Unit]
+    Description=SCTEST217 Project JupyterLab ({{ project_id }})
+    After=network.target
+
+    [Service]
+    Type=simple
+    WorkingDirectory=/opt/sctest217/project
+    EnvironmentFile=/opt/sctest217/project/.env
+    ExecStart=/opt/sctest217/.venv/bin/jupyter lab --ip=0.0.0.0 --port={{ project_jupyter_port }} --no-browser --allow-root --ServerApp.token={{ vault_jupyter_token }}
+    Restart=always
+    RestartSec=3
+
+    [Install]
+    WantedBy=multi-user.target
+    EOF
+    systemctl daemon-reload
+    systemctl enable --now sctest217-jupyter
+  changed_when: false
+
+- name: "FAIR Seed projektových kolekcí v centrálním Kadi4Mat (proj-{{ project_id | lower }})"
+  ansible.builtin.shell: |
+    set -a
+    . /opt/sctest217/project/.env
+    set +a
+    /opt/sctest217/.venv/bin/sctest217 seed-project \
+      --project "{{ project_id }}" \
+      --title "{{ project_title | default(project_id) }}" \
+      --description "{{ project_description | default('') }}" || true
+  changed_when: false
+
+- name: "Registrace projektu {{ project_id }} v centrálním SCTEST217 Core (:{{ core_port }})"
+  ansible.builtin.uri:
+    url: "http://{{ core_ip }}:{{ core_port }}/api/v1/projects"
+    method: POST
+    body_format: json
+    status_code: [200, 201]
+    body:
+      project_id: "{{ project_id }}"
+      title: "{{ project_title | default(project_id) }}"
+      description: "{{ project_description | default('') }}"
+      profile: "{{ project_profile | default('generic') }}"
+      ctid: "{{ project_ctid | int }}"
+      ip: "{{ project_ip }}"
+      jupyter_url: "http://{{ project_ip }}:{{ project_jupyter_port }}/lab?token={{ vault_jupyter_token }}"
+  ignore_errors: true
