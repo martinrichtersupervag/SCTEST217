@@ -26,6 +26,7 @@ payload = json.loads(sys.stdin.read())
 from kadi.app import create_app
 from kadi.ext.db import db
 from kadi.lib.api.models import PersonalToken
+from kadi.lib.api.utils import get_access_token_scopes
 from kadi.modules.accounts.models import LocalIdentity
 from kadi.modules.accounts.providers import LocalProvider
 
@@ -55,9 +56,15 @@ with app.app_context():
         user.is_sysadmin = True
         db.session.commit()
 
-    # Vygeneruj čerstvý PAT pro SCTEST217
+    # Smaž případné staré auto-tokeny stejného jména a vygeneruj čerstvý plný PAT
+    PersonalToken.query.filter_by(user_id=user.id, name=token_name).delete()
+    full_scope = " ".join(
+        f"{obj}.{act}"
+        for obj, acts in get_access_token_scopes().items()
+        for act in acts
+    )
     pat_value = PersonalToken.new_token(include_prefix=True)
-    PersonalToken.create(user=user, name=token_name, scope=None, token=pat_value)
+    PersonalToken.create(user=user, name=token_name, scope=full_scope, token=pat_value)
     db.session.commit()
 
     print(json.dumps({
