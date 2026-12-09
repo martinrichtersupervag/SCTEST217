@@ -15,6 +15,11 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from sctest217.config import settings
+from sctest217.core_server.tutorials import (
+    render_tutorial_detail,
+    render_tutorials_index,
+    resolve_media_file,
+)
 from sctest217.kadi.user_provisioner import provision_kadi_user, sync_pat_and_seed_projects
 from sctest217.registry import ProjectRegistry
 
@@ -73,6 +78,53 @@ def make_core_handler(registry: ProjectRegistry):
                 self._send_json(200, users)
                 return
 
+            if self.path == "/tutorials" or self.path == "/tutorials/" or self.path == "/guide":
+                self._send_html(200, render_tutorials_index(settings.kadi_host, settings.zenodo_url))
+                return
+
+            if self.path.startswith("/tutorials/media/"):
+                fname = self.path.split("/tutorials/media/", 1)[1].split("?", 1)[0]
+                resolved = resolve_media_file(fname)
+                if not resolved:
+                    self._send_json(404, {"error": "Media file not found"})
+                    return
+                fpath, ctype = resolved
+                data = fpath.read_bytes()
+                total = len(data)
+                rng = self.headers.get("Range")
+                if rng and rng.startswith("bytes="):
+                    start_s, _, end_s = rng.replace("bytes=", "", 1).partition("-")
+                    start = int(start_s) if start_s else 0
+                    end = int(end_s) if end_s else total - 1
+                    end = min(end, total - 1)
+                    chunk = data[start : end + 1]
+                    self.send_response(206)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                    self.send_header("Content-Length", str(len(chunk)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(chunk)
+                else:
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(total))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(data)
+                return
+
+            if self.path.startswith("/tutorials/"):
+                mod_id = self.path.split("/tutorials/", 1)[1].strip("/").split("?", 1)[0]
+                page = render_tutorial_detail(mod_id, settings.kadi_host, settings.zenodo_url)
+                if page:
+                    self._send_html(200, page)
+                else:
+                    self._send_json(404, {"error": "Tutorial module not found"})
+                return
+
             if self.path == "/" or self.path.startswith("/?"):
                 projects = registry.list_projects()
                 pubs = registry.list_publications()
@@ -129,6 +181,7 @@ def make_core_handler(registry: ProjectRegistry):
                 </style></head><body>
                 <h1>SCTEST217 – Scientific Testbed (Katedra K217)</h1>
                 <div class="links">
+                  <a href="/tutorials" style="background:#2563eb;">📚 Výukový portál &amp; Návody K217</a>
                   <a href="{html.escape(settings.kadi_host)}" target="_blank">Kadi4Mat (FAIR RDM)</a>
                   <a href="{html.escape(settings.zenodo_url)}" target="_blank">Lokální Zenodo Sandbox (DOI)</a>
                   <a href="/api/v1/projects">API: Projekty</a>

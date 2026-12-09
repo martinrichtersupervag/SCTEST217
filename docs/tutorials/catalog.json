@@ -1,0 +1,139 @@
+{
+  "title": "Výukový portál SCTEST217 – Katedra K217",
+  "subtitle": "České návody a výuková videa pro vědecký FAIR testbed (Kadi4Mat, JupyterLab, Zenodo DOI, ML)",
+  "modules": [
+    {
+      "id": "01-sctest217-workflow",
+      "number": "01",
+      "title": "Celkové workflow SCTEST217 (Bronze → JupyterLab → Silver → Zenodo DOI)",
+      "category": "Základy SCTEST217",
+      "duration": "~3 min",
+      "status": "guide_ready",
+      "video_file": "01_sctest217_workflow.mp4",
+      "summary": "Kompletní cesta vědeckých dat od nahrání neměnných surových souborů (Bronze) přes analýzu v projektovém JupyterLabu (Silver) až po testovací zveřejnění s přidělením DOI v lokálním Zenodo Sandboxu.",
+      "steps": [
+        {
+          "heading": "1. Přehled prostředí SCTEST217",
+          "text": "Testbed odděluje sdílené jádro (Kadi4Mat :80, Lokální Zenodo Sandbox :8095, Core Dashboard :8501) od izolovaných projektových LXC kontejnerů (JupyterLab :8888). Každý projekt má vlastní Python prostředí a vlastní strom kolekcí v Kadi4Mat."
+        },
+        {
+          "heading": "2. Nahrání surových dat do 01 Bronze (neměnná vrstva)",
+          "text": "Surová měření z přístrojů (např. data/*.txt z Ophir Vega) se nahrávají do kolekce proj-<projekt>-01-bronze přes Python SDK TestbedClient.upload_bronze(). Surové soubory se nikdy nepřepisují (FAIR princip immutability)."
+        },
+        {
+          "heading": "3. Zpracování a analýza v projektovém JupyterLabu (02 Silver)",
+          "text": "V projektovém JupyterLabu (např. Icaros48 na :8888) provedeme čištění dat (např. opravu časové osy na 15 Hz) a analytické notebooky. Výsledky uložíme přes tb.save_silver(..., derived_from=...) zpět do Kadi4Mat s automatickou vazbou is_derived_from."
+        },
+        {
+          "heading": "4. Testovací zveřejnění a přidělení DOI (Lokální Zenodo Sandbox)",
+          "text": "Spuštěním publish_test_doi.py nebo tb.publish_to_zenodo() se vybrané soubory zabalí do standardu RO-Crate 1.1 se SHA-256 součty, odešlou na lokální Zenodo Sandbox (:8095) a získají testovací DOI (10.5072/zenodo.k217...). Publikace se automaticky zapíše i na hlavní dashboard (:8501)."
+        }
+      ],
+      "code_example": "from sctest217 import TestbedClient\n\ntb = TestbedClient(project_id=\"icaros48\")\ntb.upload_bronze(\"data/1 C.txt\", identifier=\"icaros48-raw-1c\", title=\"Měření 1 °C\")\ntb.save_silver(\n    \"data_correctedTimeStamp/1 C.txt\",\n    identifier=\"icaros48-silver-1c\",\n    title=\"Měření 1 °C (opravený timestamp 15 Hz)\",\n    derived_from=\"icaros48-raw-1c\",\n)\npub = tb.publish_to_zenodo(title=\"Icaros48 Dataset\", files=[\"icaros48_silver_snapshot.rocrate.zip\"])\nprint(\"Přidělené DOI:\", pub[\"doi\"])"
+    },
+    {
+      "id": "02-kadi4mat-orientace",
+      "number": "02",
+      "title": "Pohyb v Kadi4Mat: kolekce, záznamy, metadata a vyhledávání",
+      "category": "Kadi4Mat",
+      "duration": "~4 min",
+      "status": "guide_ready",
+      "video_file": "02_kadi4mat_orientace.mp4",
+      "summary": "Praktický český průvodce prostředím Kadi4Mat pro každodenní práci na K217: orientace v menu, strom kolekcí Bronze/Silver/Gold, čtení typovaných metadat (QUDT/SOSA IRI), filtrování a export.",
+      "steps": [
+        {
+          "heading": "1. Orientace v horním menu Kadi4Mat",
+          "text": "Hlavní objekty jsou Records (jednotlivá měření či výsledky), Collections (složky/projekty), Templates (šablony metadat) a Groups (sdílení v týmu K217)."
+        },
+        {
+          "heading": "2. Strom kolekcí (Medailonová architektura)",
+          "text": "V záložce Collections otevři kořenovou kolekci sctest217-root → proj-<projekt> → podkolekce 01-bronze (surová data), 02-silver (opravená data a analýzy) a 03-gold (datasety, modely a publikace)."
+        },
+        {
+          "heading": "3. Detail záznamu (Record): soubory, Extras a revize",
+          "text": "Každý Record obsahuje přiložené soubory (Files), strukturovaná typovaná metadata s fyzikálními jednotkami a IRI odkazy (Extras), štítky (Tags) a kompletní historii změn (Revisions)."
+        },
+        {
+          "heading": "4. Vyhledávání, sdílení a export",
+          "text": "Záznamy lze filtrovat podle tagů (např. bronze, project:icaros48) nebo hodnot v Extras. Přes záložku Permissions sdílíš kolekci kolegům a přes Export stáhneš RO-Crate, JSON nebo PDF protokol."
+        }
+      ],
+      "code_example": "# CLI kontrola/seed kolekcí projektu v Kadi4Mat:\nsctest217 seed-project --project icaros48 --title \"Icaros48\""
+    },
+    {
+      "id": "03-kadi4mat-workflow-lineage",
+      "number": "03",
+      "title": "Kadi4Mat: Návrh workflow, šablony a dědění dat (Data Lineage)",
+      "category": "Kadi4Mat",
+      "duration": "~4 min",
+      "status": "planned",
+      "video_file": "03_kadi4mat_workflow_lineage.mp4",
+      "summary": "Jak v Kadi4Mat správně navrhnout výzkumné workflow, pracovat s FAIR šablonami (QUDT/SOSA) a propojovat záznamy směrovanými vazbami (is_derived_from, based_on_template) pro 100% dohledatelnost původu dat.",
+      "steps": [
+        {
+          "heading": "1. Návrh FAIR šablon metadat (Templates)",
+          "text": "Jak vytvořit a verzovat Record/Extras šablony s pevnými jednotkami a sémantickými IRI, aby všechna měření v projektu měla konzistentní strukturu."
+        },
+        {
+          "heading": "2. Vazby a graf původu dat (Links / Data Lineage)",
+          "text": "Propojování Bronze → Silver → Gold pomocí vazeb is_derived_from a vizualizace celého grafu závislostí v záložce Links."
+        },
+        {
+          "heading": "3. Práce s nevalidními měřeními bez mazání",
+          "text": "Místo fyzického mazání chybných souborů označení přes metadata is_valid=False a filtrování až při tvorbě odvozené Silver/Gold série."
+        }
+      ],
+      "code_example": "# Vytvoření směrované lineage vazby přes SDK:\ntb.kadi.link_records(\"icaros48-silver-1c\", \"icaros48-raw-1c\", name=\"is_derived_from\")"
+    },
+    {
+      "id": "04-jupyter-zpet-do-kadi4mat",
+      "number": "04",
+      "title": "Práce v Jupyter Notebooku a návrat výsledků zpět do Kadi4Mat jako nová série",
+      "category": "Jupyter & Analýza",
+      "duration": "~4 min",
+      "status": "planned",
+      "video_file": "04_jupyter_zpet_do_kadi4mat.mp4",
+      "summary": "Jak v projektovém JupyterLabu načíst vstupní sérii z Kadi4Mat, provést čištění nebo matematické transformace (např. kumulace, Hilbert) a výsledné soubory, grafy i samotný notebook zapsat zpět do Kadi4Mat jako novou verzovanou sérii.",
+      "steps": [
+        {
+          "heading": "1. Načtení vstupní série do notebooku",
+          "text": "Připojení k aktivnímu projektu přes předkonfigurovaný .env v projektovém LXC a načtení surových nebo předzpracovaných dat."
+        },
+        {
+          "heading": "2. Výpočet odvozených dat a grafů",
+          "text": "Zpracování v Pythonu (NumPy/SciPy/Pandas), export čisté tabulky (.csv/.parquet) a diagnostických grafů (.png)."
+        },
+        {
+          "heading": "3. Zápis výsledků zpět do Kadi4Mat jako nové série",
+          "text": "Hromadné uložení nové série do 02-silver (včetně parametrů výpočtu v Extras a vazeb is_derived_from na zdrojovou sérii)."
+        }
+      ],
+      "code_example": "tb.save_silver(\n    \"results/hilbert_summary.csv\",\n    identifier=\"icaros48-silver-hilbert-v1\",\n    title=\"Icaros48 – Výsledky Hilbertovy transformace (30s/60s)\",\n    derived_from=\"icaros48-silver-1c\",\n    extras=[{\"key\": \"window_s\", \"type\": \"float\", \"value\": 30.0, \"unit\": \"s\"}],\n)"
+    },
+    {
+      "id": "05-ml-dataset-finetuning",
+      "number": "05",
+      "title": "Příprava dat pro strojové učení a práce s fine-tuningem",
+      "category": "Strojové učení (Gold)",
+      "duration": "~5 min",
+      "status": "planned",
+      "video_file": "05_ml_dataset_finetuning.mp4",
+      "summary": "Jak ze Silver analýz sestavit čistý ML dataset bez úniku dat (train/val/test po celých měřeních), uložit trénovací sestavu do 03-gold, provést trénink / fine-tuning modelu a verzovat váhy zpět v Kadi4Mat.",
+      "steps": [
+        {
+          "heading": "1. Výběr validních dat a dělení bez Data Leakage",
+          "text": "Filtrování záznamů (is_valid=True) a stratifikované rozdělení na train / val / test striktně po celých měřeních."
+        },
+        {
+          "heading": "2. Uložení Training Presetu a datasetu do 03 Gold",
+          "text": "Uložení normalizačních parametrů, seznamu použitých zdrojových záznamů a rozdělení jako reprodukovatelného Gold záznamu."
+        },
+        {
+          "heading": "3. Trénink, fine-tuning a evidence metrik",
+          "text": "Spuštění tréninku / fine-tuningu (lokálně nebo na GPU uzlu), vyhodnocení MAE/RMSE/F1 a uložení natrénovaných vah zpět do Kadi4Mat s vazbou na preset."
+        }
+      ],
+      "code_example": "# Plánovaná ukázka přípravy Gold datasetu a fine-tuningu bude doplněna v modulu 05."
+    }
+  ]
+}
