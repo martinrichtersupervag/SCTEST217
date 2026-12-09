@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 import json
 import os
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ def make_core_handler(registry: ProjectRegistry):
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -32,10 +33,16 @@ def make_core_handler(registry: ProjectRegistry):
             self.send_response(code)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self) -> None:
+            if self.path == "/favicon.ico":
+                self.send_response(204)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                return
             if self.path.startswith("/health"):
                 self._send_json(
                     200,
@@ -173,7 +180,8 @@ def main() -> None:
     port = int(os.environ.get("SCTEST217_CORE_PORT", str(settings.core_port)))
     db_path = Path(os.environ.get("SCTEST217_STATE_DB", str(settings.state_db_path)))
     registry = ProjectRegistry(db_path)
-    server = HTTPServer(("0.0.0.0", port), make_core_handler(registry))
+    server = ThreadingHTTPServer(("0.0.0.0", port), make_core_handler(registry))
+    server.daemon_threads = True
     print(f"SCTEST217 Core listening on 0.0.0.0:{port} (db: {db_path})")
     server.serve_forever()
 

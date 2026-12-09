@@ -17,7 +17,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -142,6 +142,7 @@ def make_handler(store: ZenodoSandboxStore):
             self.send_response(status_code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -150,10 +151,16 @@ def make_handler(store: ZenodoSandboxStore):
             self.send_response(status_code)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self) -> None:
+            if self.path == "/favicon.ico":
+                self.send_response(204)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                return
             if self.path.startswith("/health"):
                 deps = store.list_depositions()
                 self._send_json(
@@ -254,7 +261,8 @@ def main() -> None:
     port = int(os.environ.get("SCTEST217_ZENODO_PORT", "8095"))
     data_dir = Path(os.environ.get("SCTEST217_ZENODO_DATA_DIR", "/opt/sctest217/data/zenodo_sandbox"))
     store = ZenodoSandboxStore(data_dir)
-    server = HTTPServer(("0.0.0.0", port), make_handler(store))
+    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(store))
+    server.daemon_threads = True
     print(f"SCTEST217 Local Zenodo Sandbox listening on 0.0.0.0:{port} (storage: {data_dir})")
     server.serve_forever()
 
