@@ -41,6 +41,7 @@ with app.app_context():
 
     ident = LocalIdentity.query.filter_by(username=username).first()
     created_user = False
+    password_updated = False
     if ident is None:
         ident = LocalProvider.register(
             displayname=displayname,
@@ -51,6 +52,9 @@ with app.app_context():
         if ident is None:
             raise RuntimeError(f"Nelze založit uživatele '{username}' v Kadi4Mat (zkontroluj email/username).")
         created_user = True
+    elif payload.get("password_explicit") and password:
+        ident.set_password(password)
+        password_updated = True
     user = ident.user
     if want_sysadmin and not user.is_sysadmin:
         user.is_sysadmin = True
@@ -74,6 +78,7 @@ with app.app_context():
         "email": ident.email,
         "is_sysadmin": bool(user.is_sysadmin),
         "created_user": created_user,
+        "password_updated": password_updated,
         "kadi_pat": pat_value,
     }))
 """
@@ -97,6 +102,7 @@ def provision_kadi_user(
 ) -> Dict[str, Any]:
     """Založí/najde uživatele v Kadi4Mat a vygeneruje mu PAT token."""
     ssh_host = kadi_ssh_host or _kadi_ssh_host()
+    password_explicit = bool(password.strip())
     generated_pw = password.strip() or f"K217-{secrets.token_urlsafe(8)}"
     payload = json.dumps(
         {
@@ -104,6 +110,7 @@ def provision_kadi_user(
             "displayname": displayname or username,
             "email": email,
             "password": generated_pw,
+            "password_explicit": password_explicit,
             "is_sysadmin": is_sysadmin,
             "token_name": f"sctest217-{username}",
         }

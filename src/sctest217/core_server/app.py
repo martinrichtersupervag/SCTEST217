@@ -142,7 +142,7 @@ def make_core_handler(registry: ProjectRegistry):
                     <input type="text" name="username" placeholder="Username (např. mrichter)" required>
                     <input type="text" name="displayname" placeholder="Celé jméno (Martin Richter)" required>
                     <input type="email" name="email" placeholder="E-mail (martin.richter2@unob.cz)" required>
-                    <input type="password" name="password" placeholder="Heslo (volitelné)">
+                    <input type="password" name="password" placeholder="Heslo do Kadi4Mat (povinné, min. 8 znaků)" minlength="8" required>
                     <label><input type="checkbox" name="is_sysadmin" value="1"> Sysadmin</label>
                     <button type="submit">Založit / Synchronizovat uživatele + PAT v Kadi4Mat</button>
                   </form>
@@ -195,11 +195,12 @@ def make_core_handler(registry: ProjectRegistry):
                         kadi_pat=res["kadi_pat"],
                     )
                     sync = sync_pat_and_seed_projects(res["kadi_pat"], registry.list_projects())
-                    pw_html = (
-                        f"<p><b>Vygenerované heslo do Kadi4Mat:</b> <code>{html.escape(res['initial_password'])}</code></p>"
-                        if res.get("initial_password")
-                        else "<p>Uživatel už v Kadi4Mat existoval – heslo zůstalo beze změny.</p>"
-                    )
+                    if res.get("created_user"):
+                        pw_html = "<p>Uživatel byl nově založen v Kadi4Mat se zadaným heslem.</p>"
+                    elif res.get("password_updated"):
+                        pw_html = "<p>Uživatel už v Kadi4Mat existoval – <b>heslo bylo aktualizováno</b> na nově zadané.</p>"
+                    else:
+                        pw_html = "<p>Uživatel už v Kadi4Mat existoval – heslo zůstalo beze změny.</p>"
                     page = f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
                     <title>Uživatel připraven – SCTEST217</title>
                     <style>body{{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;}}
