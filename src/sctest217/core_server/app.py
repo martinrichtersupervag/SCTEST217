@@ -12,8 +12,10 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 from sctest217.config import settings
+from sctest217.kadi.user_provisioner import provision_kadi_user, sync_pat_and_seed_projects
 from sctest217.registry import ProjectRegistry
 
 
@@ -63,9 +65,18 @@ def make_core_handler(registry: ProjectRegistry):
                 self._send_json(200, registry.list_publications())
                 return
 
-            if self.path == "/":
+            if self.path == "/api/v1/users":
+                users = [
+                    {**u, "kadi_pat": (u["kadi_pat"][:10] + "..." if u.get("kadi_pat") else "")}
+                    for u in registry.list_users()
+                ]
+                self._send_json(200, users)
+                return
+
+            if self.path == "/" or self.path.startswith("/?"):
                 projects = registry.list_projects()
                 pubs = registry.list_publications()
+                users = registry.list_users()
                 p_rows_list = []
                 for p in projects:
                     j_link = (
@@ -83,6 +94,16 @@ def make_core_handler(registry: ProjectRegistry):
                     )
                 p_rows = "\n".join(p_rows_list) or "<tr><td colspan='6'>Zatím nejsou registrovány žádné projekty</td></tr>"
 
+                u_rows = "\n".join(
+                    f"<tr><td><b>{html.escape(u['username'])}</b></td>"
+                    f"<td>{html.escape(u['displayname'])}</td>"
+                    f"<td>{html.escape(u['email'])}</td>"
+                    f"<td>{u['kadi_user_id'] or '—'}</td>"
+                    f"<td>{'Ano' if u['is_sysadmin'] else 'Ne'}</td>"
+                    f"<td><code>{html.escape((u['kadi_pat'][:12] + '…') if u.get('kadi_pat') else '—')}</code></td></tr>"
+                    for u in users
+                ) or "<tr><td colspan='6'>Zatím nejsou založeni žádní uživatelé přes SCTEST217 Core</td></tr>"
+
                 pub_rows = "\n".join(
                     f"<tr><td><b>{html.escape(pub['project_id'])}</b></td>"
                     f"<td>{html.escape(pub['title'])}</td>"
@@ -97,7 +118,12 @@ def make_core_handler(registry: ProjectRegistry):
                 <style>
                 body{{font-family:system-ui,sans-serif;max-width:1150px;margin:2rem auto;padding:0 1rem;color:#0f172a;}}
                 .links a{{display:inline-block;margin-right:1rem;padding:8px 14px;background:#0f172a;color:#fff;text-decoration:none;border-radius:6px;}}
-                table{{border-collapse:collapse;width:100%;margin-top:1rem;margin-bottom:2rem;}}
+                .card{{background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:1rem 1.2rem;margin:1.2rem 0;}}
+                .form-row{{display:flex;flex-wrap:wrap;gap:10px;align-items:center;}}
+                input[type=text],input[type=email],input[type=password]{{padding:7px 10px;border:1px solid #94a3b8;border-radius:5px;min-width:170px;}}
+                button{{padding:8px 14px;background:#2563eb;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:600;}}
+                button:hover{{background:#1d4ed8;}}
+                table{{border-collapse:collapse;width:100%;margin-top:0.8rem;margin-bottom:2rem;}}
                 th,td{{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;}}
                 th{{background:#1e293b;color:#fff;}} code{{background:#f1f5f9;padding:2px 6px;border-radius:4px;}}
                 </style></head><body>
@@ -106,11 +132,32 @@ def make_core_handler(registry: ProjectRegistry):
                   <a href="{html.escape(settings.kadi_host)}" target="_blank">Kadi4Mat (FAIR RDM)</a>
                   <a href="{html.escape(settings.zenodo_url)}" target="_blank">Lokální Zenodo Sandbox (DOI)</a>
                   <a href="/api/v1/projects">API: Projekty</a>
+                  <a href="/api/v1/users">API: Uživatelé</a>
                   <a href="/api/v1/publications">API: DOI Publikace</a>
                 </div>
+
+                <h2>Uživatelé K217 &amp; automatické propojení s Kadi4Mat</h2>
+                <div class="card">
+                  <form method="POST" action="/ui/users" class="form-row">
+                    <input type="text" name="username" placeholder="Username (např. mrichter)" required>
+                    <input type="text" name="displayname" placeholder="Celé jméno (Martin Richter)" required>
+                    <input type="email" name="email" placeholder="E-mail (martin.richter2@unob.cz)" required>
+                    <input type="password" name="password" placeholder="Heslo (volitelné)">
+                    <label><input type="checkbox" name="is_sysadmin" value="1"> Sysadmin</label>
+                    <button type="submit">Založit / Synchronizovat uživatele + PAT v Kadi4Mat</button>
+                  </form>
+                  <p style="font-size:0.88em;color:#475569;margin:0.6rem 0 0;">
+                    Vytvoří uživatele v Kadi4Mat (pokud ještě neexistuje), automaticky vygeneruje API PAT token,
+                    založí FAIR kolekce registrovaných projektů a promítne PAT do jejich LXC kontejnerů (nic se neukládá do Gitu).
+                  </p>
+                </div>
+                <table><thead><tr><th>Username</th><th>Jméno</th><th>E-mail</th><th>Kadi ID</th><th>Sysadmin</th><th>PAT (náhled)</th></tr></thead>
+                <tbody>{u_rows}</tbody></table>
+
                 <h2>Registrované vědecké projekty</h2>
                 <table><thead><tr><th>ID projektu</th><th>Název</th><th>Kadi4Mat kolekce</th><th>LXC CTID</th><th>IP</th><th>Prostředí</th></tr></thead>
                 <tbody>{p_rows}</tbody></table>
+
                 <h2>Testovací publikace (Zenodo Sandbox DOI)</h2>
                 <table><thead><tr><th>Projekt</th><th>Název publikace</th><th>Přidělené DOI</th><th>Vrstva</th><th>Datum</th></tr></thead>
                 <tbody>{pub_rows}</tbody></table>
@@ -122,8 +169,83 @@ def make_core_handler(registry: ProjectRegistry):
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else ""
+
+            if self.path == "/ui/users":
+                form = parse_qs(raw)
+                username = (form.get("username") or [""])[0].strip()
+                displayname = (form.get("displayname") or [username])[0].strip()
+                email = (form.get("email") or [""])[0].strip()
+                password = (form.get("password") or [""])[0]
+                is_sysadmin = bool(form.get("is_sysadmin"))
+                try:
+                    res = provision_kadi_user(
+                        username=username,
+                        displayname=displayname,
+                        email=email,
+                        password=password,
+                        is_sysadmin=is_sysadmin,
+                    )
+                    registry.upsert_user(
+                        username=res["username"],
+                        displayname=res["displayname"],
+                        email=res["email"],
+                        kadi_user_id=res["kadi_user_id"],
+                        is_sysadmin=res["is_sysadmin"],
+                        kadi_pat=res["kadi_pat"],
+                    )
+                    sync = sync_pat_and_seed_projects(res["kadi_pat"], registry.list_projects())
+                    pw_html = (
+                        f"<p><b>Vygenerované heslo do Kadi4Mat:</b> <code>{html.escape(res['initial_password'])}</code></p>"
+                        if res.get("initial_password")
+                        else "<p>Uživatel už v Kadi4Mat existoval – heslo zůstalo beze změny.</p>"
+                    )
+                    page = f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
+                    <title>Uživatel připraven – SCTEST217</title>
+                    <style>body{{font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;}}
+                    code{{background:#f1f5f9;padding:3px 7px;border-radius:4px;}}</style></head><body>
+                    <h2>✅ Uživatel <code>{html.escape(res['username'])}</code> je propojen s Kadi4Mat</h2>
+                    {pw_html}
+                    <p><b>Vygenerovaný Kadi4Mat PAT:</b> <code>{html.escape(res['kadi_pat'])}</code></p>
+                    <p><b>FAIR Core Seed:</b> {sync.get('core_seeded')} | <b>Projekty:</b> {', '.join(sync.get('projects_seeded', [])) or '—'} | <b>LXC synchronizováno:</b> {', '.join(sync.get('lxc_synced', [])) or '—'}</p>
+                    <p><a href="/">← Zpět na SCTEST217 Dashboard</a></p></body></html>"""
+                    self._send_html(200, page)
+                except Exception as exc:
+                    self._send_html(
+                        500,
+                        f"<!doctype html><html><body style='font-family:system-ui;max-width:760px;margin:2rem auto;'>"
+                        f"<h2>Chyba při zakládání uživatele</h2><pre>{html.escape(str(exc))}</pre>"
+                        f"<p><a href='/'>← Zpět</a></p></body></html>",
+                    )
+                return
+
             data = json.loads(raw or "{}")
+
+            if self.path == "/api/v1/users":
+                if not data.get("username") or not data.get("email"):
+                    self._send_json(400, {"error": "Missing username or email"})
+                    return
+                try:
+                    res = provision_kadi_user(
+                        username=data["username"],
+                        displayname=data.get("displayname", data["username"]),
+                        email=data["email"],
+                        password=data.get("password", ""),
+                        is_sysadmin=bool(data.get("is_sysadmin", False)),
+                    )
+                    registry.upsert_user(
+                        username=res["username"],
+                        displayname=res["displayname"],
+                        email=res["email"],
+                        kadi_user_id=res["kadi_user_id"],
+                        is_sysadmin=res["is_sysadmin"],
+                        kadi_pat=res["kadi_pat"],
+                    )
+                    sync = sync_pat_and_seed_projects(res["kadi_pat"], registry.list_projects())
+                    self._send_json(201, {**res, "sync": sync})
+                except Exception as exc:
+                    self._send_json(500, {"error": str(exc)})
+                return
 
             if self.path == "/api/v1/projects":
                 if not data.get("project_id"):

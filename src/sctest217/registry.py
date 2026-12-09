@@ -57,6 +57,17 @@ class ProjectRegistry:
                     published_at TEXT NOT NULL,
                     FOREIGN KEY (project_id) REFERENCES projects(project_id)
                 );
+
+                CREATE TABLE IF NOT EXISTS users (
+                    username TEXT PRIMARY KEY,
+                    displayname TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    kadi_user_id INTEGER,
+                    is_sysadmin INTEGER DEFAULT 0,
+                    kadi_pat TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -173,4 +184,38 @@ class ProjectRegistry:
                 rows = conn.execute(
                     "SELECT * FROM publications ORDER BY published_at DESC"
                 ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_user(
+        self,
+        username: str,
+        displayname: str,
+        email: str,
+        kadi_user_id: Optional[int] = None,
+        is_sysadmin: bool = False,
+        kadi_pat: str = "",
+    ) -> Dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (
+                    username, displayname, email, kadi_user_id, is_sysadmin, kadi_pat, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(username) DO UPDATE SET
+                    displayname=excluded.displayname,
+                    email=excluded.email,
+                    kadi_user_id=COALESCE(excluded.kadi_user_id, users.kadi_user_id),
+                    is_sysadmin=excluded.is_sysadmin,
+                    kadi_pat=CASE WHEN excluded.kadi_pat != '' THEN excluded.kadi_pat ELSE users.kadi_pat END,
+                    updated_at=excluded.updated_at
+                """,
+                (username, displayname, email, kadi_user_id, int(is_sysadmin), kadi_pat, now, now),
+            )
+            row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        return dict(row)
+
+    def list_users(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()
         return [dict(r) for r in rows]

@@ -65,7 +65,7 @@ project_default_onboot: 0   # projekty se nespouští automaticky po rebootu Pro
 vault_kadi_admin_user: "admin"
 vault_kadi_admin_email: "martin.richter2@unob.cz"
 vault_kadi_admin_password: "Sctest217Admin!"
-vault_kadi_pat: "pat_sctest217_change_me_after_kadi_init"
+vault_kadi_pat: ""  # Spravuje se v SCTEST217 Core (:8501), nikdy nepatří do Gitu!
 vault_pg_password: "Sctest217PgSecure!"
 vault_zenodo_sandbox_token: "sctest217_zenodo_sandbox_token"
 vault_jupyter_token: "sctest217"
