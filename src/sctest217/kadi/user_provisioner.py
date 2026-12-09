@@ -7,6 +7,7 @@ vytvoří nebo najde lokálního uživatele v Kadi4Mat, vygeneruje mu Personal A
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import secrets
@@ -101,10 +102,10 @@ def provision_kadi_user(
         }
     )
 
+    b64_script = base64.b64encode(_KADI_REMOTE_SCRIPT.encode("utf-8")).decode("ascii")
     remote_cmd = (
         "cd /opt/kadi/infra && "
-        "docker compose exec -T web python3 -c "
-        + repr(_KADI_REMOTE_SCRIPT)
+        f"docker compose exec -T web python3 -c \"import base64; exec(base64.b64decode('{b64_script}'))\""
     )
     proc = subprocess.run(
         [
