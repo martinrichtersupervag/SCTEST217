@@ -65,6 +65,67 @@
       "unit": "%",
       "unit_iri": "http://qudt.org/vocab/unit/PERCENT",
       "type": "float"
+    },
+    "dds_latency_p99_ms": {
+      "key": "dds_latency_p99_ms",
+      "label_cs": "DDS latence P99",
+      "term_iri": "http://qudt.org/vocab/quantitykind/Time",
+      "unit": "ms",
+      "unit_iri": "http://qudt.org/vocab/unit/MilliSEC",
+      "type": "float"
+    },
+    "dds_packet_loss_pct": {
+      "key": "dds_packet_loss_pct",
+      "label_cs": "Ztrátovost DDS zpráv",
+      "term_iri": "http://qudt.org/vocab/quantitykind/DimensionlessRatio",
+      "unit": "%",
+      "unit_iri": "http://qudt.org/vocab/unit/PERCENT",
+      "type": "float"
+    },
+    "dds_external_rtps_observed_total": {
+      "key": "dds_external_rtps_observed_total",
+      "label_cs": "Počet uniklých RTPS paketů na vmbr0 (musí být 0)",
+      "term_iri": "http://qudt.org/vocab/quantitykind/Count",
+      "unit": "1",
+      "unit_iri": "http://qudt.org/vocab/unit/NUM",
+      "type": "int"
+    }
+  },
+  "dds_compliance_properties": {
+    "site_profile": {
+      "key": "site_profile",
+      "label_cs": "Lokalita testbedu (home / school)",
+      "term_iri": "http://www.w3.org/ns/ssn/Deployment",
+      "allowed_values": ["home", "school"],
+      "type": "str"
+    },
+    "dds_vendor": {
+      "key": "dds_vendor",
+      "label_cs": "Implementace DDS sběrnice",
+      "term_iri": "http://purl.org/dc/terms/conformsTo",
+      "allowed_values": ["CycloneDDS", "FastDDS", "ConnextDDS", "CoreDX"],
+      "type": "str"
+    },
+    "network_5g_profile": {
+      "key": "network_5g_profile",
+      "label_cs": "5G QoS profil na bráně",
+      "term_iri": "http://purl.org/dc/terms/conformsTo",
+      "allowed_values": ["5QI 82 URLLC", "5QI 9 Best Effort", "custom"],
+      "type": "str"
+    },
+    "pcap_mode": {
+      "key": "pcap_mode",
+      "label_cs": "Režim záznamu PCAP",
+      "term_iri": "http://www.w3.org/ns/prov#used",
+      "allowed_values": ["headers_only", "full_with_video"],
+      "type": "str"
+    },
+    "compliance_verdict": {
+      "key": "compliance_verdict",
+      "label_cs": "Výsledek automatického compliance vyhodnocení",
+      "term_iri": "http://www.w3.org/ns/sosa/hasSimpleResult",
+      "allowed_values": ["PASS", "FAIL", "WARN"],
+      "type": "str"
     }
   },
   "sosa_properties": {

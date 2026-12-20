@@ -15,16 +15,25 @@ from typing import Any
 from urllib.parse import parse_qs
 
 from sctest217.config import settings
+from sctest217.core_server.orchestrator_ui import render_runs_page, render_targets_page
 from sctest217.core_server.tutorials import (
     render_tutorial_detail,
     render_tutorials_index,
     resolve_media_file,
 )
 from sctest217.kadi.user_provisioner import provision_kadi_user, sync_pat_and_seed_projects
+from sctest217.orchestrator.runner import TestRunOrchestrator
 from sctest217.registry import ProjectRegistry
 
 
-def make_core_handler(registry: ProjectRegistry):
+def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrator | None = None):
+    orch = orchestrator or TestRunOrchestrator(
+        registry=registry,
+        work_root=Path(os.environ.get("SCTEST217_RUNS_DIR", "/var/lib/sctest217/runs")),
+        testbed_repo_dir=os.environ.get("SCTEST217_TESTBED_DIR"),
+        dry_run=os.environ.get("SCTEST217_ORCH_DRY_RUN", "0") == "1",
+    )
+
     class CoreHandler(BaseHTTPRequestHandler):
         def _send_json(self, code: int, payload: Any) -> None:
             body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
@@ -76,6 +85,36 @@ def make_core_handler(registry: ProjectRegistry):
                     for u in registry.list_users()
                 ]
                 self._send_json(200, users)
+                return
+
+            if self.path == "/api/v1/targets":
+                self._send_json(200, registry.list_targets())
+                return
+
+            if self.path == "/api/v1/runs":
+                self._send_json(200, registry.list_test_runs())
+                return
+
+            if self.path.startswith("/api/v1/runs/"):
+                rid = self.path.split("/api/v1/runs/", 1)[1].strip("/")
+                run = registry.get_test_run(rid)
+                self._send_json(200 if run else 404, run or {"error": "Run not found"})
+                return
+
+            if self.path == "/targets" or self.path.startswith("/targets?"):
+                self._send_html(200, render_targets_page(registry.list_targets()))
+                return
+
+            if self.path == "/runs" or self.path.startswith("/runs?"):
+                self._send_html(
+                    200,
+                    render_runs_page(
+                        runs=registry.list_test_runs(),
+                        targets=registry.list_targets(),
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                    ),
+                )
                 return
 
             if self.path == "/tutorials" or self.path == "/tutorials/" or self.path == "/guide":
@@ -181,12 +220,14 @@ def make_core_handler(registry: ProjectRegistry):
                 </style></head><body>
                 <h1>SCTEST217 – Scientific Testbed (Katedra K217)</h1>
                 <div class="links">
+                  <a href="/runs" style="background:#059669;">🚀 Orchestrátor testů &amp; Compliance</a>
+                  <a href="/targets" style="background:#0284c7;">🖥️ Registrované počítače (PVE/RPi)</a>
                   <a href="/tutorials" style="background:#2563eb;">📚 Výukový portál &amp; Návody K217</a>
                   <a href="{html.escape(settings.kadi_host)}" target="_blank">Kadi4Mat (FAIR RDM)</a>
                   <a href="{html.escape(settings.zenodo_url)}" target="_blank">Lokální Zenodo Sandbox (DOI)</a>
                   <a href="/api/v1/projects">API: Projekty</a>
-                  <a href="/api/v1/users">API: Uživatelé</a>
-                  <a href="/api/v1/publications">API: DOI Publikace</a>
+                  <a href="/api/v1/targets">API: Cíle</a>
+                  <a href="/api/v1/runs">API: Běhy</a>
                 </div>
 
                 <h2>Uživatelé K217 &amp; automatické propojení s Kadi4Mat</h2>
@@ -273,7 +314,135 @@ def make_core_handler(registry: ProjectRegistry):
                     )
                 return
 
+            if self.path == "/ui/targets":
+                form = parse_qs(raw)
+                tid = (form.get("target_id") or [""])[0].strip()
+                mgmt_ip = (form.get("mgmt_ip") or [""])[0].strip()
+                if not tid or not mgmt_ip:
+                    self._send_html(400, render_targets_page(registry.list_targets(), "Chybí ID uzlu nebo IP adresa."))
+                    return
+                registry.upsert_target(
+                    target_id=tid,
+                    mgmt_ip=mgmt_ip,
+                    site_profile=(form.get("site_profile") or ["home"])[0],
+                    target_type=(form.get("target_type") or ["proxmox_lxc_host"])[0],
+                    ssh_user=(form.get("ssh_user") or ["root"])[0].strip() or "root",
+                    dds_ip=(form.get("dds_ip") or [""])[0].strip(),
+                    dds_iface=(form.get("dds_iface") or ["eth0"])[0].strip() or "eth0",
+                    arch=(form.get("arch") or ["amd64"])[0],
+                    cpu_cores=int((form.get("cpu_cores") or ["4"])[0]),
+                    ram_total_mb=int((form.get("ram_total_mb") or ["8192"])[0]),
+                    disk_free_gb=float((form.get("disk_free_gb") or ["100"])[0]),
+                )
+                self._send_html(200, render_targets_page(registry.list_targets(), f"Uzel '{tid}' uložen."))
+                return
+
+            if self.path == "/ui/runs":
+                form = parse_qs(raw)
+                role_assignments = []
+                for role in ("dds_nodes", "ros2_nodes", "gateway_nodes", "monitoring_nodes"):
+                    tid = (form.get(f"target_{role}") or [""])[0].strip()
+                    if tid:
+                        role_assignments.append({"role": role, "target_id": tid})
+                try:
+                    rec = orch.submit_run(
+                        project_id=(form.get("project_id") or ["5gtestbed"])[0],
+                        title=(form.get("title") or ["DDS Compliance Run"])[0].strip(),
+                        operator_username=(form.get("operator_username") or ["mrichter"])[0],
+                        role_assignments=role_assignments,
+                        site_profile=(form.get("site_profile") or ["home"])[0],
+                        duration_planned_s=int((form.get("duration_planned_s") or ["60"])[0]),
+                        dds_vendor=(form.get("dds_vendor") or ["CycloneDDS"])[0],
+                        network_5g_profile=(form.get("network_5g_profile") or ["5QI 82 URLLC"])[0],
+                        pcap_mode=(form.get("pcap_mode") or ["headers_only"])[0],
+                        lightweight_ram=bool(form.get("lightweight_ram")),
+                        cleanup_after=bool(form.get("cleanup_after")),
+                        qos_expected={
+                            "reliability": (form.get("qos_reliability") or ["RELIABLE"])[0],
+                            "durability": (form.get("qos_durability") or ["TRANSIENT_LOCAL"])[0],
+                        },
+                    )
+                    msg = f"Běh '{rec['run_id']}' spuštěn (slot {rec['slot_id']}, {rec['bridge_name']})."
+                    code = 200
+                except Exception as exc:
+                    msg = f"Nelze spustit test: {exc}"
+                    code = 400
+                self._send_html(
+                    code,
+                    render_runs_page(
+                        runs=registry.list_test_runs(),
+                        targets=registry.list_targets(),
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                        message=msg,
+                    ),
+                )
+                return
+
             data = json.loads(raw or "{}")
+
+            if self.path == "/api/v1/targets":
+                if not data.get("target_id") or not data.get("mgmt_ip"):
+                    self._send_json(400, {"error": "Missing target_id or mgmt_ip"})
+                    return
+                rec = registry.upsert_target(
+                    target_id=data["target_id"],
+                    mgmt_ip=data["mgmt_ip"],
+                    site_profile=data.get("site_profile", "home"),
+                    target_type=data.get("target_type", "proxmox_lxc_host"),
+                    ssh_user=data.get("ssh_user", "root"),
+                    dds_ip=data.get("dds_ip", ""),
+                    dds_iface=data.get("dds_iface", "eth0"),
+                    arch=data.get("arch", "amd64"),
+                    cpu_cores=int(data.get("cpu_cores", 4)),
+                    ram_total_mb=int(data.get("ram_total_mb", 8192)),
+                    disk_total_gb=float(data.get("disk_total_gb", 250.0)),
+                    disk_free_gb=float(data.get("disk_free_gb", 100.0)),
+                    capabilities=data.get("capabilities"),
+                    notes=data.get("notes", ""),
+                )
+                self._send_json(201, rec)
+                return
+
+            if self.path == "/api/v1/preflight":
+                pf = orch.preflight(
+                    role_assignments=data.get("role_assignments", []),
+                    duration_planned_s=int(data.get("duration_planned_s", 60)),
+                    pcap_mode=data.get("pcap_mode", "headers_only"),
+                    lightweight_ram=bool(data.get("lightweight_ram", False)),
+                    kadi_free_disk_gb=data.get("kadi_free_disk_gb"),
+                )
+                self._send_json(200, pf)
+                return
+
+            if self.path == "/api/v1/runs":
+                if not data.get("project_id") or not data.get("title"):
+                    self._send_json(400, {"error": "Missing project_id or title"})
+                    return
+                try:
+                    rec = orch.submit_run(
+                        project_id=data["project_id"],
+                        title=data["title"],
+                        operator_username=data.get("operator_username", "mrichter"),
+                        role_assignments=data.get("role_assignments", []),
+                        site_profile=data.get("site_profile", "home"),
+                        duration_planned_s=int(data.get("duration_planned_s", 60)),
+                        dds_vendor=data.get("dds_vendor", "CycloneDDS"),
+                        dds_domain_id=int(data.get("dds_domain_id", 0)),
+                        network_5g_profile=data.get("network_5g_profile", "5QI 82 URLLC"),
+                        pcap_mode=data.get("pcap_mode", "headers_only"),
+                        lightweight_ram=bool(data.get("lightweight_ram", False)),
+                        cleanup_after=bool(data.get("cleanup_after", True)),
+                        description=data.get("description", ""),
+                        repos=data.get("repos"),
+                        qos_expected=data.get("qos_expected"),
+                        kadi_free_disk_gb=data.get("kadi_free_disk_gb"),
+                        async_exec=bool(data.get("async_exec", True)),
+                    )
+                    self._send_json(201, rec)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
 
             if self.path == "/api/v1/users":
                 if not data.get("username") or not data.get("email"):
@@ -343,6 +512,11 @@ def make_core_handler(registry: ProjectRegistry):
                 pid = self.path.split("/api/v1/projects/", 1)[1].strip("/")
                 ok = registry.delete_project(pid)
                 self._send_json(200 if ok else 404, {"deleted": ok, "project_id": pid})
+                return
+            if self.path.startswith("/api/v1/targets/"):
+                tid = self.path.split("/api/v1/targets/", 1)[1].strip("/")
+                ok = registry.delete_target(tid)
+                self._send_json(200 if ok else 404, {"deleted": ok, "target_id": tid})
                 return
             self._send_json(404, {"error": "Not found"})
 

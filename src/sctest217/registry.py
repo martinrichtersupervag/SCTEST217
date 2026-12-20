@@ -68,6 +68,57 @@ class ProjectRegistry:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS compute_targets (
+                    target_id TEXT PRIMARY KEY,
+                    site_profile TEXT DEFAULT 'home',
+                    target_type TEXT NOT NULL DEFAULT 'proxmox_lxc_host',
+                    mgmt_ip TEXT NOT NULL,
+                    ssh_user TEXT DEFAULT 'root',
+                    dds_ip TEXT DEFAULT '',
+                    dds_iface TEXT DEFAULT 'eth0',
+                    arch TEXT DEFAULT 'amd64',
+                    cpu_cores INTEGER DEFAULT 4,
+                    ram_total_mb INTEGER DEFAULT 8192,
+                    disk_total_gb REAL DEFAULT 250.0,
+                    disk_free_gb REAL DEFAULT 100.0,
+                    capabilities_json TEXT DEFAULT '[]',
+                    notes TEXT DEFAULT '',
+                    is_active INTEGER DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS test_runs (
+                    run_id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT DEFAULT '',
+                    operator_username TEXT NOT NULL,
+                    site_profile TEXT DEFAULT 'home',
+                    slot_id INTEGER DEFAULT 0,
+                    bridge_name TEXT DEFAULT 'vmbr20',
+                    state TEXT NOT NULL DEFAULT 'QUEUED',
+                    duration_planned_s INTEGER DEFAULT 60,
+                    duration_actual_s REAL DEFAULT 0.0,
+                    dds_vendor TEXT DEFAULT 'CycloneDDS',
+                    dds_domain_id INTEGER DEFAULT 0,
+                    network_5g_profile TEXT DEFAULT '5QI 82 URLLC',
+                    pcap_mode TEXT DEFAULT 'headers_only',
+                    cleanup_after INTEGER DEFAULT 1,
+                    topology_json TEXT DEFAULT '[]',
+                    repos_json TEXT DEFAULT '[]',
+                    qos_expected_json TEXT DEFAULT '{}',
+                    preflight_json TEXT DEFAULT '{}',
+                    kadi_bronze_id TEXT DEFAULT '',
+                    kadi_silver_id TEXT DEFAULT '',
+                    compliance_verdict TEXT DEFAULT '',
+                    log_excerpt TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    started_at TEXT DEFAULT '',
+                    ended_at TEXT DEFAULT '',
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -219,3 +270,227 @@ class ProjectRegistry:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()
         return [dict(r) for r in rows]
+
+    # --- Compute Targets (Proxmox hostitele, Raspberry Pi, Banana Pi, workstationy) ---
+
+    def upsert_target(
+        self,
+        target_id: str,
+        mgmt_ip: str,
+        site_profile: str = "home",
+        target_type: str = "proxmox_lxc_host",
+        ssh_user: str = "root",
+        dds_ip: str = "",
+        dds_iface: str = "eth0",
+        arch: str = "amd64",
+        cpu_cores: int = 4,
+        ram_total_mb: int = 8192,
+        disk_total_gb: float = 250.0,
+        disk_free_gb: float = 100.0,
+        capabilities: Optional[List[str]] = None,
+        notes: str = "",
+        is_active: bool = True,
+    ) -> Dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        caps_json = json.dumps(capabilities or [], ensure_ascii=False)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO compute_targets (
+                    target_id, site_profile, target_type, mgmt_ip, ssh_user,
+                    dds_ip, dds_iface, arch, cpu_cores, ram_total_mb,
+                    disk_total_gb, disk_free_gb, capabilities_json, notes,
+                    is_active, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(target_id) DO UPDATE SET
+                    site_profile=excluded.site_profile,
+                    target_type=excluded.target_type,
+                    mgmt_ip=excluded.mgmt_ip,
+                    ssh_user=excluded.ssh_user,
+                    dds_ip=excluded.dds_ip,
+                    dds_iface=excluded.dds_iface,
+                    arch=excluded.arch,
+                    cpu_cores=excluded.cpu_cores,
+                    ram_total_mb=excluded.ram_total_mb,
+                    disk_total_gb=excluded.disk_total_gb,
+                    disk_free_gb=excluded.disk_free_gb,
+                    capabilities_json=excluded.capabilities_json,
+                    notes=excluded.notes,
+                    is_active=excluded.is_active,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    target_id,
+                    site_profile,
+                    target_type,
+                    mgmt_ip,
+                    ssh_user,
+                    dds_ip,
+                    dds_iface,
+                    arch,
+                    int(cpu_cores),
+                    int(ram_total_mb),
+                    float(disk_total_gb),
+                    float(disk_free_gb),
+                    caps_json,
+                    notes,
+                    int(is_active),
+                    now,
+                    now,
+                ),
+            )
+        return self.get_target(target_id)  # type: ignore[return-value]
+
+    def get_target(self, target_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM compute_targets WHERE target_id = ?", (target_id,)
+            ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["capabilities"] = json.loads(d.pop("capabilities_json") or "[]")
+        d["is_active"] = bool(d["is_active"])
+        return d
+
+    def list_targets(self, site_profile: Optional[str] = None) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            if site_profile:
+                rows = conn.execute(
+                    "SELECT * FROM compute_targets WHERE site_profile = ? ORDER BY target_id ASC",
+                    (site_profile,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM compute_targets ORDER BY site_profile ASC, target_id ASC"
+                ).fetchall()
+        out = []
+        for row in rows:
+            d = dict(row)
+            d["capabilities"] = json.loads(d.pop("capabilities_json") or "[]")
+            d["is_active"] = bool(d["is_active"])
+            out.append(d)
+        return out
+
+    def delete_target(self, target_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM compute_targets WHERE target_id = ?", (target_id,))
+            return cur.rowcount > 0
+
+    # --- Test Runs & Slot Allocation ---
+
+    def allocate_free_slot(self, site_profile: str = "home", max_slots: int = 9) -> int:
+        """Najde první volný slot (0..max_slots-1), který není používán aktivním testem."""
+        active_states = ("QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP")
+        placeholders = ",".join("?" for _ in active_states)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT slot_id FROM test_runs WHERE site_profile = ? AND state IN ({placeholders})",
+                (site_profile, *active_states),
+            ).fetchall()
+        used = {int(r["slot_id"]) for r in rows}
+        for slot in range(max_slots):
+            if slot not in used:
+                return slot
+        raise RuntimeError(f"Žádný volný testbed slot (0..{max_slots - 1}) v lokalitě '{site_profile}'.")
+
+    def create_test_run(
+        self,
+        run_id: str,
+        project_id: str,
+        title: str,
+        operator_username: str,
+        site_profile: str = "home",
+        slot_id: int = 0,
+        duration_planned_s: int = 60,
+        dds_vendor: str = "CycloneDDS",
+        dds_domain_id: int = 0,
+        network_5g_profile: str = "5QI 82 URLLC",
+        pcap_mode: str = "headers_only",
+        cleanup_after: bool = True,
+        description: str = "",
+        topology: Optional[List[Dict[str, Any]]] = None,
+        repos: Optional[List[Dict[str, Any]]] = None,
+        qos_expected: Optional[Dict[str, Any]] = None,
+        preflight: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        bridge_name = f"vmbr{20 + int(slot_id)}"
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO test_runs (
+                    run_id, project_id, title, description, operator_username,
+                    site_profile, slot_id, bridge_name, state, duration_planned_s,
+                    dds_vendor, dds_domain_id, network_5g_profile, pcap_mode,
+                    cleanup_after, topology_json, repos_json, qos_expected_json,
+                    preflight_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_id,
+                    project_id,
+                    title,
+                    description,
+                    operator_username,
+                    site_profile,
+                    int(slot_id),
+                    bridge_name,
+                    int(duration_planned_s),
+                    dds_vendor,
+                    int(dds_domain_id),
+                    network_5g_profile,
+                    pcap_mode,
+                    int(cleanup_after),
+                    json.dumps(topology or [], ensure_ascii=False),
+                    json.dumps(repos or [], ensure_ascii=False),
+                    json.dumps(qos_expected or {}, ensure_ascii=False),
+                    json.dumps(preflight or {}, ensure_ascii=False),
+                    now,
+                    now,
+                ),
+            )
+        return self.get_test_run(run_id)  # type: ignore[return-value]
+
+    def update_test_run(self, run_id: str, **fields: Any) -> Optional[Dict[str, Any]]:
+        allowed = {
+            "state",
+            "duration_actual_s",
+            "kadi_bronze_id",
+            "kadi_silver_id",
+            "compliance_verdict",
+            "log_excerpt",
+            "started_at",
+            "ended_at",
+            "preflight_json",
+        }
+        updates = {k: v for k, v in fields.items() if k in allowed}
+        if not updates:
+            return self.get_test_run(run_id)
+        updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+        set_clause = ", ".join(f"{k} = ?" for k in updates)
+        values = list(updates.values()) + [run_id]
+        with self._connect() as conn:
+            conn.execute(f"UPDATE test_runs SET {set_clause} WHERE run_id = ?", values)
+        return self.get_test_run(run_id)
+
+    def _hydrate_run(self, row: sqlite3.Row) -> Dict[str, Any]:
+        d = dict(row)
+        d["cleanup_after"] = bool(d["cleanup_after"])
+        d["topology"] = json.loads(d.pop("topology_json") or "[]")
+        d["repos"] = json.loads(d.pop("repos_json") or "[]")
+        d["qos_expected"] = json.loads(d.pop("qos_expected_json") or "{}")
+        d["preflight"] = json.loads(d.pop("preflight_json") or "{}")
+        return d
+
+    def get_test_run(self, run_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM test_runs WHERE run_id = ?", (run_id,)).fetchone()
+        return self._hydrate_run(row) if row else None
+
+    def list_test_runs(self, limit: int = 50) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM test_runs ORDER BY created_at DESC LIMIT ?", (int(limit),)
+            ).fetchall()
+        return [self._hydrate_run(r) for r in rows]
