@@ -91,6 +91,12 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 self._send_json(200, registry.list_targets())
                 return
 
+            if self.path.startswith("/api/v1/runs/") and self.path.endswith("/stop"):
+                rid = self.path[len("/api/v1/runs/") : -len("/stop")].strip("/")
+                ok = orch.request_stop(rid)
+                self._send_json(200 if ok else 404, {"stopped": ok, "run_id": rid})
+                return
+
             if self.path == "/api/v1/runs":
                 self._send_json(200, registry.list_test_runs())
                 return
@@ -337,6 +343,22 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 self._send_html(200, render_targets_page(registry.list_targets(), f"Uzel '{tid}' uložen."))
                 return
 
+            if self.path.startswith("/ui/runs/") and self.path.endswith("/stop"):
+                rid = self.path[len("/ui/runs/") : -len("/stop")].strip("/")
+                ok = orch.request_stop(rid)
+                msg = f"Odeslán požadavek STOP pro běh '{rid}'." if ok else f"Běh '{rid}' již neběží."
+                self._send_html(
+                    200,
+                    render_runs_page(
+                        runs=registry.list_test_runs(),
+                        targets=registry.list_targets(),
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                        message=msg,
+                    ),
+                )
+                return
+
             if self.path == "/ui/runs":
                 form = parse_qs(raw)
                 role_assignments = []
@@ -413,6 +435,12 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     kadi_free_disk_gb=data.get("kadi_free_disk_gb"),
                 )
                 self._send_json(200, pf)
+                return
+
+            if self.path.startswith("/api/v1/runs/") and self.path.endswith("/stop"):
+                rid = self.path[len("/api/v1/runs/") : -len("/stop")].strip("/")
+                ok = orch.request_stop(rid)
+                self._send_json(200 if ok else 404, {"stopped": ok, "run_id": rid})
                 return
 
             if self.path == "/api/v1/runs":

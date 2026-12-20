@@ -118,22 +118,41 @@ def render_runs_page(
         for u in users
     ) or '<option value="mrichter">mrichter</option>'
 
-    run_rows = "\n".join(
-        f"<tr>"
-        f"<td><code>{html.escape(r['run_id'])}</code></td>"
-        f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])})</small></td>"
-        f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
-        f"<td>{r['duration_planned_s']} s<br><small>max safe: {(r.get('preflight') or {}).get('max_safe_duration_s', '—')} s</small></td>"
-        f"<td><span class='badge badge-{html.escape(r['state'])}'>{html.escape(r['state'])}</span></td>"
-        f"<td><span class='badge badge-{html.escape(r['compliance_verdict'] or 'QUEUED')}'>{html.escape(r['compliance_verdict'] or '—')}</span></td>"
-        f"<td><code>{html.escape(r['kadi_bronze_id'] or '—')}</code></td>"
-        f"</tr>"
-        for r in runs
-    ) or "<tr><td colspan='7'>Zatím nebyly spuštěny žádné compliance testy.</td></tr>"
+    active_states = {"QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
+    has_active = any(r["state"] in active_states for r in runs)
+    auto_refresh = '<meta http-equiv="refresh" content="5">' if has_active else ""
+
+    run_rows_list = []
+    for r in runs:
+        stop_btn = (
+            f"<form method='POST' action='/ui/runs/{html.escape(r['run_id'])}/stop' style='margin-top:6px;'>"
+            f"<button type='submit' style='background:#dc2626;padding:4px 9px;font-size:0.8rem;'>⏹ Zastavit &amp; archivovat</button></form>"
+            if r["state"] in active_states
+            else ""
+        )
+        log_html = (
+            f"<details {'open' if r['state'] in active_states or r['state'] == 'FAILED' else ''}>"
+            f"<summary style='cursor:pointer;font-size:0.82rem;color:#2563eb;'>Log běhu</summary>"
+            f"<pre style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:5px;font-size:0.78rem;max-width:460px;overflow-x:auto;white-space:pre-wrap;'>{html.escape(r.get('log_excerpt') or '—')}</pre>"
+            f"</details>"
+        )
+        run_rows_list.append(
+            f"<tr>"
+            f"<td><code>{html.escape(r['run_id'])}</code>{stop_btn}</td>"
+            f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])})</small>{log_html}</td>"
+            f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
+            f"<td>{r['duration_planned_s']} s<br><small>skutečně: {r.get('duration_actual_s', 0)} s | max: {(r.get('preflight') or {}).get('max_safe_duration_s', '—')} s</small></td>"
+            f"<td><span class='badge badge-{html.escape(r['state'])}'>{html.escape(r['state'])}</span></td>"
+            f"<td><span class='badge badge-{html.escape(r['compliance_verdict'] or 'QUEUED')}'>{html.escape(r['compliance_verdict'] or '—')}</span></td>"
+            f"<td><code>{html.escape(r['kadi_bronze_id'] or '—')}</code><br><small>Silver: <code>{html.escape(r['kadi_silver_id'] or '—')}</code></small></td>"
+            f"</tr>"
+        )
+    run_rows = "\n".join(run_rows_list) or "<tr><td colspan='7'>Zatím nebyly spuštěny žádné compliance testy.</td></tr>"
 
     msg_html = f"<div class='card' style='border-color:#2563eb;'>{html.escape(message)}</div>" if message else ""
 
     return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
+    {auto_refresh}
     <title>Orchestrátor testů &amp; Compliance – SCTEST217</title>
     <style>{_BASE_STYLE}</style></head><body>
     <h1>SCTEST217 – Řídicí stránka orchestrátoru &amp; DDS Compliance</h1>
