@@ -44,6 +44,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
         testbed_repo_dir=os.environ.get("SCTEST217_TESTBED_DIR"),
         dry_run=os.environ.get("SCTEST217_ORCH_DRY_RUN", "0") == "1",
     )
+    orch.start_scheduler()
 
     class CoreHandler(BaseHTTPRequestHandler):
         def _send_json(self, code: int, payload: Any) -> None:
@@ -684,7 +685,20 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         role_assignments.append({"role": role, "target_id": tid})
                 try:
                     policy = (form.get("teardown_policy") or ["destroy_nodes"])[0]
-                    rec = orch.submit_run(
+                    repeat_count = max(1, min(100, int((form.get("repeat_count") or ["1"])[0] or 1)))
+                    scheduled_raw = (form.get("scheduled_at") or [""])[0].strip()
+                    scheduled_iso = ""
+                    if scheduled_raw:
+                        try:
+                            local_dt = datetime.fromisoformat(scheduled_raw)
+                            if local_dt.tzinfo is None:
+                                local_dt = local_dt.astimezone()
+                            scheduled_iso = local_dt.astimezone(timezone.utc).isoformat()
+                        except ValueError:
+                            scheduled_iso = ""
+                    created = orch.submit_batch(
+                        repeat_count=repeat_count,
+                        scheduled_at=scheduled_iso,
                         project_id=(form.get("project_id") or ["5gtestbed"])[0],
                         title=(form.get("title") or ["DDS Compliance Run"])[0].strip(),
                         operator_username=(form.get("operator_username") or ["mrichter"])[0],
@@ -705,7 +719,12 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                             "durability": (form.get("qos_durability") or ["TRANSIENT_LOCAL"])[0],
                         },
                     )
-                    msg = f"Běh '{rec['run_id']}' spuštěn (slot {rec['slot_id']}, {rec['bridge_name']})."
+                    if len(created) > 1:
+                        msg = f"Zařazeno {len(created)} opakovaných běhů do fronty plánovače (první: {created[0]['run_id']})."
+                    else:
+                        rec = created[0]
+                        st_note = f"naplánován na {scheduled_raw}" if scheduled_iso else f"slot {rec['slot_id']}, {rec['bridge_name']}"
+                        msg = f"Běh '{rec['run_id']}' ({st_note})."
                     self._send_redirect(f"/runs?msg={quote(msg)}")
                     return
                 except Exception as exc:

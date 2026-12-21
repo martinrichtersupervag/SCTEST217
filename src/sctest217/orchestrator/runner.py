@@ -61,6 +61,123 @@ class TestRunOrchestrator:
         self.dry_run = dry_run
         self._stop_events: Dict[str, threading.Event] = {}
         self._lock = threading.Lock()
+        self._sched_started = False
+
+    def start_scheduler(self) -> None:
+        """Spustí jednoduchou na pozadí běžící FIFO frontu pro plánované a opakované běhy."""
+        with self._lock:
+            if self._sched_started:
+                return
+            self._sched_started = True
+        t = threading.Thread(target=self._scheduler_loop, daemon=True)
+        t.start()
+
+    def _scheduler_loop(self) -> None:
+        while True:
+            try:
+                now_utc = datetime.now(timezone.utc)
+                active_runs = self.registry.list_active_runs()
+                busy_targets = {
+                    str(n.get("target_id", ""))
+                    for r in active_runs
+                    for n in r.get("topology", [])
+                }
+                for cand in self.registry.list_scheduled_runs():
+                    sched_str = str(cand.get("scheduled_at") or "").strip()
+                    if sched_str:
+                        try:
+                            sched_dt = datetime.fromisoformat(sched_str.replace("Z", "+00:00"))
+                            if sched_dt.tzinfo is None:
+                                sched_dt = sched_dt.replace(tzinfo=timezone.utc)
+                            if sched_dt > now_utc:
+                                continue
+                        except ValueError:
+                            pass
+                    cand_targets = {str(n.get("target_id", "")) for n in cand.get("topology", [])}
+                    # Spustit sekvenčně, jakmile jsou cílové stroje volné
+                    if cand_targets & busy_targets:
+                        continue
+                    rid = cand["run_id"]
+                    stop_ev = threading.Event()
+                    with self._lock:
+                        self._stop_events[rid] = stop_ev
+                    self.registry.update_test_run(rid, state="QUEUED")
+                    busy_targets |= cand_targets
+                    t = threading.Thread(
+                        target=self._execute_run,
+                        args=(rid, cand.get("topology", []), cand.get("preflight", {}), stop_ev),
+                        daemon=True,
+                    )
+                    t.start()
+            except Exception:
+                pass
+            time.sleep(2.0)
+
+    def submit_batch(
+        self,
+        repeat_count: int = 1,
+        scheduled_at: str = "",
+        **kwargs: Any,
+    ) -> List[Dict[str, Any]]:
+        """Zařadí 1 až N opakovaných běhů (s číslem #i/N v názvu) a volitelným plánovaným startem."""
+        count = max(1, min(100, int(repeat_count or 1)))
+        base_title = str(kwargs.pop("title", "Test"))
+        if count == 1 and not scheduled_at:
+            return [self.submit_run(title=base_title, **kwargs)]
+
+        self.start_scheduler()
+        pf = self.preflight(
+            role_assignments=kwargs.get("role_assignments", []),
+            duration_planned_s=int(kwargs.get("duration_planned_s", 60)),
+            pcap_mode=str(kwargs.get("pcap_mode", "headers_only")),
+            lightweight_ram=bool(kwargs.get("lightweight_ram", False)),
+            kadi_free_disk_gb=kwargs.get("kadi_free_disk_gb"),
+        )
+        if pf["verdict"] == "BLOCK":
+            raise ValueError("Preflight BLOCK: " + " | ".join(pf["reasons"]))
+
+        policy = str(kwargs.get("teardown_policy") or ("destroy_nodes" if kwargs.get("cleanup_after", True) else "stop_services"))
+        proj = self.registry.get_project(str(kwargs["project_id"]))
+        eff_repo_url = str(kwargs.get("repo_url") or (proj.get("repo_url", "") if proj else ""))
+        eff_repo_ref = str(kwargs.get("repo_ref") or (proj.get("repo_ref", "") if proj else ""))
+        targets = {t["target_id"]: t for t in self.registry.list_targets()}
+        resolved = resolve_topology(kwargs.get("role_assignments", []), targets, slot_id=0)
+        vendor_slug = str(kwargs.get("dds_vendor", "CycloneDDS")).lower().replace(" ", "")
+
+        created: List[Dict[str, Any]] = []
+        for idx in range(1, count + 1):
+            ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            short = uuid.uuid4().hex[:6]
+            run_id = f"run-{ts}-{vendor_slug}-q{idx}-{short}"
+            run_title = f"{base_title} #{idx}/{count}" if count > 1 else base_title
+            rec = self.registry.create_test_run(
+                run_id=run_id,
+                project_id=str(kwargs["project_id"]),
+                title=run_title,
+                operator_username=str(kwargs.get("operator_username", "mrichter")),
+                site_profile=str(kwargs.get("site_profile", "home")),
+                slot_id=0,
+                duration_planned_s=int(kwargs.get("duration_planned_s", 60)),
+                dds_vendor=str(kwargs.get("dds_vendor", "CycloneDDS")),
+                dds_domain_id=int(kwargs.get("dds_domain_id", 0)),
+                network_5g_profile=str(kwargs.get("network_5g_profile", "5QI 82 URLLC")),
+                pcap_mode=str(kwargs.get("pcap_mode", "headers_only")),
+                cleanup_after=(policy == "destroy_nodes"),
+                teardown_policy=policy,
+                repo_url=eff_repo_url,
+                repo_ref=eff_repo_ref,
+                parent_run_id=str(kwargs.get("parent_run_id", "")),
+                project_params=kwargs.get("project_params") or {},
+                description=str(kwargs.get("description", "")),
+                topology=resolved,
+                repos=kwargs.get("repos") or [],
+                qos_expected=kwargs.get("qos_expected") or {},
+                preflight=pf,
+                scheduled_at=scheduled_at,
+                initial_state="SCHEDULED",
+            )
+            created.append(rec)
+        return created
 
     def request_stop(self, run_id: str) -> bool:
         with self._lock:

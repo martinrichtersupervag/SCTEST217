@@ -160,6 +160,7 @@ class ProjectRegistry:
                 ("test_runs", "repo_ref", "TEXT DEFAULT ''"),
                 ("test_runs", "parent_run_id", "TEXT DEFAULT ''"),
                 ("test_runs", "project_params_json", "TEXT DEFAULT '{}'"),
+                ("test_runs", "scheduled_at", "TEXT DEFAULT ''"),
             ]
             for table, col, ddl in migrations:
                 existing = {
@@ -581,6 +582,8 @@ class ProjectRegistry:
         repos: Optional[List[Dict[str, Any]]] = None,
         qos_expected: Optional[Dict[str, Any]] = None,
         preflight: Optional[Dict[str, Any]] = None,
+        scheduled_at: str = "",
+        initial_state: str = "QUEUED",
     ) -> Dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
         bridge_name = f"vmbr{20 + int(slot_id)}"
@@ -593,8 +596,8 @@ class ProjectRegistry:
                     dds_vendor, dds_domain_id, network_5g_profile, pcap_mode,
                     cleanup_after, teardown_policy, repo_url, repo_ref,
                     parent_run_id, project_params_json, topology_json, repos_json,
-                    qos_expected_json, preflight_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    qos_expected_json, preflight_json, scheduled_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id,
@@ -605,6 +608,7 @@ class ProjectRegistry:
                     site_profile,
                     int(slot_id),
                     bridge_name,
+                    initial_state,
                     int(duration_planned_s),
                     dds_vendor,
                     int(dds_domain_id),
@@ -620,11 +624,20 @@ class ProjectRegistry:
                     json.dumps(repos or [], ensure_ascii=False),
                     json.dumps(qos_expected or {}, ensure_ascii=False),
                     json.dumps(preflight or {}, ensure_ascii=False),
+                    scheduled_at,
                     now,
                     now,
                 ),
             )
         return self.get_test_run(run_id)  # type: ignore[return-value]
+
+    def list_scheduled_runs(self) -> List[Dict[str, Any]]:
+        """Vrátí běhy čekající ve frontě plánovače (stav SCHEDULED), seřazené podle času."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM test_runs WHERE state = 'SCHEDULED' ORDER BY COALESCE(NULLIF(scheduled_at, ''), created_at) ASC, created_at ASC"
+            ).fetchall()
+        return [self._hydrate_run(r) for r in rows]
 
     def update_test_run(self, run_id: str, **fields: Any) -> Optional[Dict[str, Any]]:
         allowed = {

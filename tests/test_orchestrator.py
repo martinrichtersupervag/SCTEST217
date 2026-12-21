@@ -374,3 +374,26 @@ roles:
     assert "pve-1 ansible_host=192.168.0.233" in inv
     assert "ProxyCommand=" in inv
 
+
+def test_submit_batch_repeat_and_schedule(tmp_path: Path) -> None:
+    reg = ProjectRegistry(tmp_path / "reg.db")
+    _seed_targets(reg)
+    orch = TestRunOrchestrator(registry=reg, work_root=tmp_path / "runs", dry_run=True)
+
+    runs = orch.submit_batch(
+        repeat_count=3,
+        scheduled_at="2099-01-01T00:00:00+00:00",
+        project_id="5gtestbed",
+        title="Batch Test",
+        operator_username="mrichter",
+        role_assignments=[{"role": "dds_nodes", "target_id": "pve-school-r430"}],
+        site_profile="school",
+        duration_planned_s=120,
+        kadi_free_disk_gb=100.0,
+    )
+    assert len(runs) == 3
+    assert [r["title"] for r in runs] == ["Batch Test #1/3", "Batch Test #2/3", "Batch Test #3/3"]
+    assert all(r["state"] == "SCHEDULED" for r in runs)
+    assert len(reg.list_scheduled_runs()) == 3
+
+

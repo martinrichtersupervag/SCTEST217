@@ -24,7 +24,7 @@ th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;vertical-align:to
 th{background:#1e293b;color:#fff;}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:0.78rem;font-weight:700;}
 .badge-PASS,.badge-OK,.badge-COMPLETED,.badge-READY{background:#dcfce7;color:#166534;}
-.badge-WARN,.badge-RUNNING,.badge-QUEUED,.badge-PROVISIONING,.badge-DEPLOYING,.badge-ISOLATING,.badge-COLLECTING,.badge-ARCHIVING,.badge-ANALYZING,.badge-CLEANING_UP,.badge-UNCONFIGURED{background:#fef9c3;color:#854d0e;}
+.badge-WARN,.badge-RUNNING,.badge-QUEUED,.badge-SCHEDULED,.badge-PROVISIONING,.badge-DEPLOYING,.badge-ISOLATING,.badge-COLLECTING,.badge-ARCHIVING,.badge-ANALYZING,.badge-CLEANING_UP,.badge-UNCONFIGURED{background:#fef9c3;color:#854d0e;}
 .badge-FAIL,.badge-BLOCK,.badge-FAILED,.badge-ERROR,.badge-AUTH_FAILED{background:#fee2e2;color:#991b1b;}
 code{background:#f1f5f9;padding:2px 5px;border-radius:4px;}
 """
@@ -481,6 +481,10 @@ def render_runs_page(
         )
     run_rows = "\n".join(run_rows_list) or "<tr><td colspan='7'>Zatím nebyly spuštěny žádné compliance testy.</td></tr>"
 
+    default_dur = int(cl.get("duration_planned_s", 60))
+    dur_d, dur_rem = divmod(default_dur, 86400)
+    dur_h, dur_rem = divmod(dur_rem, 3600)
+    dur_m, dur_s = divmod(dur_rem, 60)
     default_title = f"{cl['title']} (opakování)" if cl.get("title") else ""
     form_heading = (
         f"🔁 Opakování běhu '{cl['run_id']}' – zadej nový název (konfigurace zkopírována)"
@@ -524,7 +528,31 @@ def render_runs_page(
           <div class="grid">
             <label>Git repozitář projektu (volitelné, přepíše výchozí) <input name="repo_url" value="{html.escape(cl.get('repo_url', ''))}" placeholder="https://github.com/... nebo root@host:/path"></label>
             <label>Git větev / tag / SHA <input name="repo_ref" value="{html.escape(cl.get('repo_ref', ''))}" placeholder="master / main"></label>
-            <label>Délka testu (sekundy) <input type="number" name="duration_planned_s" value="{int(cl.get('duration_planned_s', 60))}" min="10" required></label>
+            <label>Délka testu (d / h / m / s)
+              <input type="hidden" id="duration_planned_s" name="duration_planned_s" value="{default_dur}">
+              <span style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-weight:400;">
+                <input type="number" id="dur_d" min="0" max="30" value="{dur_d}" oninput="syncDuration()" style="width:52px;padding:5px;">d
+                <input type="number" id="dur_h" min="0" max="23" value="{dur_h}" oninput="syncDuration()" style="width:52px;padding:5px;">h
+                <input type="number" id="dur_m" min="0" max="59" value="{dur_m}" oninput="syncDuration()" style="width:52px;padding:5px;">m
+                <input type="number" id="dur_s" min="0" max="59" value="{dur_s}" oninput="syncDuration()" style="width:52px;padding:5px;">s
+              </span>
+              <span style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:2px;font-weight:400;font-size:0.76rem;">
+                <button type="button" class="small secondary" onclick="setDurationPreset(60)">1m</button>
+                <button type="button" class="small secondary" onclick="setDurationPreset(600)">10m</button>
+                <button type="button" class="small secondary" onclick="setDurationPreset(3600)">1h</button>
+                <button type="button" class="small secondary" onclick="setDurationPreset(18000)">5h</button>
+                <button type="button" class="small secondary" onclick="setDurationPreset(86400)">24h</button>
+                <code id="dur_total_txt">celkem: {default_dur} s</code>
+              </span>
+            </label>
+            <label>Opakovat test (×)
+              <input type="number" name="repeat_count" value="1" min="1" max="100" title="Při >1 se k názvu přidá #1/N, #2/N ... a testy poběží sekvenčně za sebou.">
+              <small style="font-weight:400;color:#64748b;">Přidá #1/N, #2/N… k názvu</small>
+            </label>
+            <label>Plánovaný start (volitelné)
+              <input type="datetime-local" name="scheduled_at" title="Prázdné = spustit ihned">
+              <small style="font-weight:400;color:#64748b;">Prázdné = ihned (fronta FIFO)</small>
+            </label>
             <label>Chování po skončení testu
               <select name="teardown_policy">{_sel_opts(list(TEARDOWN_LABELS.items()), cl.get('teardown_policy', 'destroy_nodes'))}</select>
             </label>
@@ -578,6 +606,26 @@ def render_runs_page(
     </table>
 
     <script>
+    function syncDuration() {{
+      const d = Math.max(0, Number(document.getElementById('dur_d').value || 0));
+      const h = Math.max(0, Number(document.getElementById('dur_h').value || 0));
+      const m = Math.max(0, Number(document.getElementById('dur_m').value || 0));
+      const s = Math.max(0, Number(document.getElementById('dur_s').value || 0));
+      const total = d * 86400 + h * 3600 + m * 60 + s;
+      document.getElementById('duration_planned_s').value = total;
+      document.getElementById('dur_total_txt').textContent = 'celkem: ' + total.toLocaleString('cs-CZ') + ' s';
+    }}
+    function setDurationPreset(total) {{
+      const d = Math.floor(total / 86400);
+      const h = Math.floor((total % 86400) / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      document.getElementById('dur_d').value = d;
+      document.getElementById('dur_h').value = h;
+      document.getElementById('dur_m').value = m;
+      document.getElementById('dur_s').value = s;
+      syncDuration();
+    }}
     function saveDetailState(el) {{
       try {{
         const key = 'sctest_open_logs';
