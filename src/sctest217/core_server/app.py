@@ -12,10 +12,10 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlparse
 
 from sctest217.config import settings
-from sctest217.core_server.orchestrator_ui import render_runs_page, render_targets_page
+from sctest217.core_server.orchestrator_ui import render_config_page, render_runs_page, render_targets_page
 from sctest217.core_server.tutorials import (
     render_tutorial_detail,
     render_tutorials_index,
@@ -87,6 +87,10 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 self._send_json(200, users)
                 return
 
+            if self.path == "/api/v1/environments":
+                self._send_json(200, registry.list_environments())
+                return
+
             if self.path == "/api/v1/targets":
                 self._send_json(200, registry.list_targets())
                 return
@@ -107,8 +111,28 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 self._send_json(200 if run else 404, run or {"error": "Run not found"})
                 return
 
+            if self.path == "/config" or self.path.startswith("/config?"):
+                q = parse_qs(urlparse(self.path).query)
+                edit_id = (q.get("edit") or [""])[0].strip()
+                edit_env = registry.get_environment(edit_id) if edit_id else None
+                self._send_html(
+                    200,
+                    render_config_page(
+                        environments=registry.list_environments(),
+                        targets=registry.list_targets(),
+                        edit_env=edit_env,
+                    ),
+                )
+                return
+
             if self.path == "/targets" or self.path.startswith("/targets?"):
-                self._send_html(200, render_targets_page(registry.list_targets()))
+                self._send_html(
+                    200,
+                    render_targets_page(
+                        targets=registry.list_targets(),
+                        environments=registry.list_environments(),
+                    ),
+                )
                 return
 
             if self.path == "/runs" or self.path.startswith("/runs?"):
@@ -119,6 +143,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         targets=registry.list_targets(),
                         projects=registry.list_projects(),
                         users=registry.list_users(),
+                        environments=registry.list_environments(),
                     ),
                 )
                 return
@@ -226,12 +251,13 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 </style></head><body>
                 <h1>SCTEST217 – Scientific Testbed (Katedra K217)</h1>
                 <div class="links">
+                  <a href="/config" style="background:#7c3aed;">⚙️ Konfigurace sestav &amp; sítí</a>
                   <a href="/runs" style="background:#059669;">🚀 Orchestrátor testů &amp; Compliance</a>
                   <a href="/targets" style="background:#0284c7;">🖥️ Registrované počítače (PVE/RPi)</a>
                   <a href="/tutorials" style="background:#2563eb;">📚 Výukový portál &amp; Návody K217</a>
                   <a href="{html.escape(settings.kadi_host)}" target="_blank">Kadi4Mat (FAIR RDM)</a>
                   <a href="{html.escape(settings.zenodo_url)}" target="_blank">Lokální Zenodo Sandbox (DOI)</a>
-                  <a href="/api/v1/projects">API: Projekty</a>
+                  <a href="/api/v1/environments">API: Prostředí</a>
                   <a href="/api/v1/targets">API: Cíle</a>
                   <a href="/api/v1/runs">API: Běhy</a>
                 </div>
@@ -320,6 +346,51 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     )
                 return
 
+            if self.path == "/ui/config":
+                form = parse_qs(raw)
+                eid = (form.get("env_id") or [""])[0].strip()
+                ename = (form.get("name") or [""])[0].strip()
+                if not eid or not ename:
+                    self._send_html(
+                        400,
+                        render_config_page(
+                            registry.list_environments(),
+                            registry.list_targets(),
+                            message="Chybí ID prostředí nebo název sestavy.",
+                        ),
+                    )
+                    return
+                registry.upsert_environment(
+                    env_id=eid,
+                    name=ename,
+                    description=(form.get("description") or [""])[0].strip(),
+                    mgmt_cidr=(form.get("mgmt_cidr") or [""])[0].strip(),
+                    internal_dds_base_cidr=(form.get("internal_dds_base_cidr") or ["192.168.20.0/24"])[0].strip(),
+                    connectivity_type=(form.get("connectivity_type") or ["ethernet"])[0],
+                    routing_mode=(form.get("routing_mode") or ["router_nat"])[0],
+                    isolation_policy=(form.get("isolation_policy") or ["strict"])[0],
+                    notes=(form.get("notes") or [""])[0].strip(),
+                )
+                self._send_html(
+                    200,
+                    render_config_page(
+                        registry.list_environments(),
+                        registry.list_targets(),
+                        message=f"Konfigurace prostředí '{eid}' byla uložena.",
+                    ),
+                )
+                return
+
+            if self.path.startswith("/ui/config/") and self.path.endswith("/delete"):
+                eid = self.path[len("/ui/config/") : -len("/delete")].strip("/")
+                ok = registry.delete_environment(eid)
+                msg = f"Prostředí '{eid}' smazáno." if ok else f"Prostředí '{eid}' nenalezeno."
+                self._send_html(
+                    200,
+                    render_config_page(registry.list_environments(), registry.list_targets(), message=msg),
+                )
+                return
+
             if self.path == "/ui/targets":
                 form = parse_qs(raw)
                 tid = (form.get("target_id") or [""])[0].strip()
@@ -340,7 +411,14 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     ram_total_mb=int((form.get("ram_total_mb") or ["8192"])[0]),
                     disk_free_gb=float((form.get("disk_free_gb") or ["100"])[0]),
                 )
-                self._send_html(200, render_targets_page(registry.list_targets(), f"Uzel '{tid}' uložen."))
+                self._send_html(
+                    200,
+                    render_targets_page(
+                        targets=registry.list_targets(),
+                        environments=registry.list_environments(),
+                        message=f"Uzel '{tid}' uložen.",
+                    ),
+                )
                 return
 
             if self.path.startswith("/ui/runs/") and self.path.endswith("/stop"):
@@ -354,6 +432,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         targets=registry.list_targets(),
                         projects=registry.list_projects(),
                         users=registry.list_users(),
+                        environments=registry.list_environments(),
                         message=msg,
                     ),
                 )
@@ -396,12 +475,32 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         targets=registry.list_targets(),
                         projects=registry.list_projects(),
                         users=registry.list_users(),
+                        environments=registry.list_environments(),
                         message=msg,
                     ),
                 )
                 return
 
             data = json.loads(raw or "{}")
+
+            if self.path == "/api/v1/environments":
+                if not data.get("env_id") or not data.get("name"):
+                    self._send_json(400, {"error": "Missing env_id or name"})
+                    return
+                rec = registry.upsert_environment(
+                    env_id=data["env_id"],
+                    name=data["name"],
+                    description=data.get("description", ""),
+                    mgmt_cidr=data.get("mgmt_cidr", ""),
+                    internal_dds_base_cidr=data.get("internal_dds_base_cidr", "192.168.20.0/24"),
+                    connectivity_type=data.get("connectivity_type", "ethernet"),
+                    routing_mode=data.get("routing_mode", "router_nat"),
+                    isolation_policy=data.get("isolation_policy", "strict"),
+                    links=data.get("links"),
+                    notes=data.get("notes", ""),
+                )
+                self._send_json(201, rec)
+                return
 
             if self.path == "/api/v1/targets":
                 if not data.get("target_id") or not data.get("mgmt_ip"):
@@ -540,6 +639,11 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 pid = self.path.split("/api/v1/projects/", 1)[1].strip("/")
                 ok = registry.delete_project(pid)
                 self._send_json(200 if ok else 404, {"deleted": ok, "project_id": pid})
+                return
+            if self.path.startswith("/api/v1/environments/"):
+                eid = self.path.split("/api/v1/environments/", 1)[1].strip("/")
+                ok = registry.delete_environment(eid)
+                self._send_json(200 if ok else 404, {"deleted": ok, "env_id": eid})
                 return
             if self.path.startswith("/api/v1/targets/"):
                 tid = self.path.split("/api/v1/targets/", 1)[1].strip("/")

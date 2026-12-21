@@ -27,7 +27,129 @@ code{background:#f1f5f9;padding:2px 5px;border-radius:4px;}
 """
 
 
-def render_targets_page(targets: List[Dict[str, Any]], message: str = "") -> str:
+CONNECTIVITY_LABELS: Dict[str, str] = {
+    "ethernet": "Ethernet (metalický / optický LAN)",
+    "wifi": "Wi-Fi (bezdrátová síť)",
+    "5g_simulated": "5G simulované (Open5GS + UERANSIM)",
+    "5g_real": "5G reálné (fyzický 5G modem / RAN)",
+    "mixed": "Kombinované (Ethernet + Wi-Fi + 5G)",
+}
+
+ROUTING_LABELS: Dict[str, str] = {
+    "direct_bridge": "Přímý izolovaný bridge (L2 bez NAT)",
+    "router_l2": "Router / Switch L2 (VLAN / transparentní L2)",
+    "router_nat": "Router L3 s NATováním (Masquerade)",
+    "vpn_tunnel": "VPN tunel (WireGuard / OpenVPN mezi lokalitami)",
+}
+
+
+def _env_options_html(environments: List[Dict[str, Any]], selected: str = "") -> str:
+    if not environments:
+        environments = [
+            {"env_id": "home", "name": "Domácí sestava (výchozí)", "mgmt_cidr": "192.168.0.0/24"},
+            {"env_id": "school", "name": "Školní sestava (výchozí)", "mgmt_cidr": "192.168.100.0/24"},
+        ]
+    opts = []
+    for e in environments:
+        sel = " selected" if e["env_id"] == selected else ""
+        cidr = f" ({e['mgmt_cidr']})" if e.get("mgmt_cidr") else ""
+        opts.append(
+            f'<option value="{html.escape(e["env_id"])}"{sel}>{html.escape(e["env_id"])} – {html.escape(e["name"])}{html.escape(cidr)}</option>'
+        )
+    return "\n".join(opts)
+
+
+def render_config_page(
+    environments: List[Dict[str, Any]],
+    targets: List[Dict[str, Any]],
+    edit_env: Dict[str, Any] | None = None,
+    message: str = "",
+) -> str:
+    counts: Dict[str, int] = {}
+    for t in targets:
+        ep = t.get("site_profile", "")
+        counts[ep] = counts.get(ep, 0) + 1
+
+    rows = "\n".join(
+        f"<tr>"
+        f"<td><b><code>{html.escape(e['env_id'])}</code></b><br><small>{html.escape(e['name'])}</small></td>"
+        f"<td><code>{html.escape(e.get('mgmt_cidr') or '—')}</code><br><small>DDS základna: <code>{html.escape(e.get('internal_dds_base_cidr') or '192.168.20.0/24')}</code></small></td>"
+        f"<td>{html.escape(CONNECTIVITY_LABELS.get(e.get('connectivity_type', ''), e.get('connectivity_type', '')))}</td>"
+        f"<td>{html.escape(ROUTING_LABELS.get(e.get('routing_mode', ''), e.get('routing_mode', '')))}</td>"
+        f"<td><span class='badge badge-OK'>{html.escape(e.get('isolation_policy', 'strict'))}</span></td>"
+        f"<td>{counts.get(e['env_id'], 0)} uzlů</td>"
+        f"<td>"
+        f"<a href='/config?edit={html.escape(e['env_id'])}' style='margin-right:8px;'>✏️ Upravit</a>"
+        f"<form method='POST' action='/ui/config/{html.escape(e['env_id'])}/delete' style='display:inline;' onsubmit=\"return confirm('Smazat prostředí {html.escape(e['env_id'])}?');\">"
+        f"<button type='submit' style='background:#dc2626;padding:4px 8px;font-size:0.78rem;'>Smazat</button></form>"
+        f"</td>"
+        f"</tr>"
+        for e in environments
+    ) or "<tr><td colspan='7'>Zatím nejsou definována žádná prostředí / HW sestavy.</td></tr>"
+
+    ed = edit_env or {}
+    conn_opts = "\n".join(
+        f'<option value="{k}"{" selected" if ed.get("connectivity_type", "5g_simulated") == k else ""}>{html.escape(v)}</option>'
+        for k, v in CONNECTIVITY_LABELS.items()
+    )
+    route_opts = "\n".join(
+        f'<option value="{k}"{" selected" if ed.get("routing_mode", "router_nat") == k else ""}>{html.escape(v)}</option>'
+        for k, v in ROUTING_LABELS.items()
+    )
+    iso_opts = "\n".join(
+        f'<option value="{k}"{" selected" if ed.get("isolation_policy", "strict") == k else ""}>{k}</option>'
+        for k in ("strict", "maintenance")
+    )
+    msg_html = f"<div class='card' style='border-color:#2563eb;'>{html.escape(message)}</div>" if message else ""
+    form_title = f"Upravit prostředí '{ed['env_id']}'" if ed.get("env_id") else "Přidat nové prostředí / HW sestavu a síťové zapojení"
+
+    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
+    <title>Konfigurace sestav &amp; sítí – SCTEST217</title>
+    <style>{_BASE_STYLE}</style></head><body>
+    <h1>SCTEST217 – Konfigurace HW sestav, lokalit a způsobu síťového zapojení</h1>
+    <div class="nav">
+      <a href="/">← Přehled SCTEST217</a>
+      <a href="/config" class="active">⚙️ Konfigurace sestav &amp; sítí</a>
+      <a href="/targets">🖥️ Registrované počítače</a>
+      <a href="/runs">🚀 Orchestrátor testů &amp; Compliance</a>
+    </div>
+    {msg_html}
+    <div class="card">
+      <h3>{html.escape(form_title)}</h3>
+      <form method="POST" action="/ui/config">
+        <div class="grid">
+          <label>ID prostředí (slug) <input name="env_id" value="{html.escape(ed.get('env_id', ''))}" placeholder="např. home-lab, school-r430, field-5g" required></label>
+          <label>Název sestavy <input name="name" value="{html.escape(ed.get('name', ''))}" placeholder="např. Polní mobilní 5G sestava" required></label>
+          <label>Management podsíť (CIDR) <input name="mgmt_cidr" value="{html.escape(ed.get('mgmt_cidr', ''))}" placeholder="např. 192.168.0.0/24"></label>
+          <label>Interní DDS základna (Slot 0) <input name="internal_dds_base_cidr" value="{html.escape(ed.get('internal_dds_base_cidr', '192.168.20.0/24'))}"></label>
+          <label>Způsob připojení (Linka) <select name="connectivity_type">{conn_opts}</select></label>
+          <label>Směrování / Router <select name="routing_mode">{route_opts}</select></label>
+          <label>Izolační politika <select name="isolation_policy">{iso_opts}</select></label>
+          <label>Popis sestavy <input name="description" value="{html.escape(ed.get('description', ''))}" placeholder="Stručný popis HW a účelu"></label>
+        </div>
+        <label style="margin-top:0.8rem;">Poznámky k zapojení (switch, VLAN, Wi-Fi SSID, 5G modem, NAT pravidla)
+          <textarea name="notes" rows="2" placeholder="např. Proxmox + RPi5 přes L2 switch VLAN 20, 5G modem přes NAT">{html.escape(ed.get('notes', ''))}</textarea>
+        </label>
+        <p style="margin-top:0.9rem;">
+          <button type="submit">Uložit konfiguraci prostředí</button>
+          {'<a href="/config" style="margin-left:10px;">Zrušit úpravu</a>' if ed.get('env_id') else ''}
+        </p>
+      </form>
+    </div>
+
+    <h2>Nakonfigurovaná prostředí &amp; síťová zapojení</h2>
+    <table>
+      <thead><tr><th>ID / Název</th><th>IP plán (Mgmt / DDS)</th><th>Připojení</th><th>Směrování / Router</th><th>Izolace</th><th>Uzly</th><th>Akce</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+    </body></html>"""
+
+
+def render_targets_page(
+    targets: List[Dict[str, Any]],
+    environments: List[Dict[str, Any]] | None = None,
+    message: str = "",
+) -> str:
     rows = "\n".join(
         f"<tr>"
         f"<td><b>{html.escape(t['target_id'])}</b></td>"
@@ -49,6 +171,7 @@ def render_targets_page(targets: List[Dict[str, Any]], message: str = "") -> str
     <h1>SCTEST217 – Registr výpočetních cílů (Proxmox, RPi, Banana Pi, Server)</h1>
     <div class="nav">
       <a href="/">← Přehled SCTEST217</a>
+      <a href="/config">⚙️ Konfigurace sestav &amp; sítí</a>
       <a href="/targets" class="active">🖥️ Registrované počítače</a>
       <a href="/runs">🚀 Orchestrátor testů &amp; Compliance</a>
     </div>
@@ -57,11 +180,10 @@ def render_targets_page(targets: List[Dict[str, Any]], message: str = "") -> str
       <h3>Přidat / aktualizovat výpočetní uzel</h3>
       <form method="POST" action="/ui/targets">
         <div class="grid">
-          <label>ID uzlu <input name="target_id" placeholder="např. pve-home-233 nebo rpi5-cam-01" required></label>
-          <label>Lokalita
+          <label>ID uzlu <input name="target_id" placeholder="např. pve-node-01 nebo rpi5-cam-01" required></label>
+          <label>Prostředí / HW sestava
             <select name="site_profile">
-              <option value="home">home (doma 192.168.0.x)</option>
-              <option value="school">school (škola R430 192.168.100.x)</option>
+              {_env_options_html(environments or [])}
             </select>
           </label>
           <label>Typ uzlu
@@ -100,6 +222,7 @@ def render_runs_page(
     targets: List[Dict[str, Any]],
     projects: List[Dict[str, Any]],
     users: List[Dict[str, Any]],
+    environments: List[Dict[str, Any]] | None = None,
     message: str = "",
 ) -> str:
     target_opts = "\n".join(
@@ -158,6 +281,7 @@ def render_runs_page(
     <h1>SCTEST217 – Řídicí stránka orchestrátoru &amp; DDS Compliance</h1>
     <div class="nav">
       <a href="/">← Přehled SCTEST217</a>
+      <a href="/config">⚙️ Konfigurace sestav &amp; sítí</a>
       <a href="/targets">🖥️ Registrované počítače</a>
       <a href="/runs" class="active">🚀 Orchestrátor testů &amp; Compliance</a>
     </div>
@@ -169,10 +293,9 @@ def render_runs_page(
           <label>Projekt Kadi4Mat <select name="project_id">{proj_opts}</select></label>
           <label>Operátor (KDO) <select name="operator_username">{user_opts}</select></label>
           <label>Název testu <input name="title" placeholder="např. URLLC 5QI 82 compliance 10 min" required></label>
-          <label>Lokalita
+          <label>Prostředí / HW sestava
             <select name="site_profile">
-              <option value="home">home (doma)</option>
-              <option value="school">school (škola R430)</option>
+              {_env_options_html(environments or [])}
             </select>
           </label>
           <label>Délka testu (sekundy) <input type="number" name="duration_planned_s" value="60" min="10" required></label>

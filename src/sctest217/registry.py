@@ -69,6 +69,21 @@ class ProjectRegistry:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS environments (
+                    env_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT DEFAULT '',
+                    mgmt_cidr TEXT DEFAULT '',
+                    internal_dds_base_cidr TEXT DEFAULT '192.168.20.0/24',
+                    connectivity_type TEXT DEFAULT 'ethernet',
+                    routing_mode TEXT DEFAULT 'router_nat',
+                    isolation_policy TEXT DEFAULT 'strict',
+                    links_json TEXT DEFAULT '[]',
+                    notes TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS compute_targets (
                     target_id TEXT PRIMARY KEY,
                     site_profile TEXT DEFAULT 'home',
@@ -270,6 +285,84 @@ class ProjectRegistry:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()
         return [dict(r) for r in rows]
+
+    # --- Environments / HW sestavy & zpusob sitoveho zapojeni (/config) ---
+
+    def upsert_environment(
+        self,
+        env_id: str,
+        name: str,
+        description: str = "",
+        mgmt_cidr: str = "",
+        internal_dds_base_cidr: str = "192.168.20.0/24",
+        connectivity_type: str = "ethernet",
+        routing_mode: str = "router_nat",
+        isolation_policy: str = "strict",
+        links: Optional[List[Dict[str, Any]]] = None,
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        links_json = json.dumps(links or [], ensure_ascii=False)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO environments (
+                    env_id, name, description, mgmt_cidr, internal_dds_base_cidr,
+                    connectivity_type, routing_mode, isolation_policy, links_json,
+                    notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(env_id) DO UPDATE SET
+                    name=excluded.name,
+                    description=excluded.description,
+                    mgmt_cidr=excluded.mgmt_cidr,
+                    internal_dds_base_cidr=excluded.internal_dds_base_cidr,
+                    connectivity_type=excluded.connectivity_type,
+                    routing_mode=excluded.routing_mode,
+                    isolation_policy=excluded.isolation_policy,
+                    links_json=excluded.links_json,
+                    notes=excluded.notes,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    env_id,
+                    name,
+                    description,
+                    mgmt_cidr,
+                    internal_dds_base_cidr,
+                    connectivity_type,
+                    routing_mode,
+                    isolation_policy,
+                    links_json,
+                    notes,
+                    now,
+                    now,
+                ),
+            )
+        return self.get_environment(env_id)  # type: ignore[return-value]
+
+    def get_environment(self, env_id: str) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM environments WHERE env_id = ?", (env_id,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["links"] = json.loads(d.pop("links_json") or "[]")
+        return d
+
+    def list_environments(self) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM environments ORDER BY env_id ASC").fetchall()
+        out = []
+        for row in rows:
+            d = dict(row)
+            d["links"] = json.loads(d.pop("links_json") or "[]")
+            out.append(d)
+        return out
+
+    def delete_environment(self, env_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM environments WHERE env_id = ?", (env_id,))
+            return cur.rowcount > 0
 
     # --- Compute Targets (Proxmox hostitele, Raspberry Pi, Banana Pi, workstationy) ---
 

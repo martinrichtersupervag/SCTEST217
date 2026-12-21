@@ -244,10 +244,40 @@ def test_core_server_orchestrator_http_endpoints(tmp_path: Path) -> None:
             pf_data = json.loads(resp.read().decode("utf-8"))
             assert pf_data["verdict"] == "OK"
 
-        # 3. HTML stránky /targets a /runs
+        # 3. Konfigurace prostředí (/api/v1/environments a /config)
+        env_req = urllib.request.Request(
+            f"{base}/api/v1/environments",
+            data=json.dumps(
+                {
+                    "env_id": "field-5g-van",
+                    "name": "Mobilní polní 5G sestava",
+                    "mgmt_cidr": "10.50.0.0/24",
+                    "internal_dds_base_cidr": "192.168.20.0/24",
+                    "connectivity_type": "5g_real",
+                    "routing_mode": "router_l2",
+                    "isolation_policy": "strict",
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(env_req) as resp:
+            assert resp.status == 201
+            env_data = json.loads(resp.read().decode("utf-8"))
+            assert env_data["connectivity_type"] == "5g_real"
+            assert env_data["routing_mode"] == "router_l2"
+
+        # 4. HTML stránky /config, /targets a /runs
+        with urllib.request.urlopen(f"{base}/config") as resp:
+            assert resp.status == 200
+            body = resp.read().decode("utf-8")
+            assert "field-5g-van" in body
+            assert "5G reálné" in body
         with urllib.request.urlopen(f"{base}/targets") as resp:
             assert resp.status == 200
-            assert "pve-school-r430" in resp.read().decode("utf-8")
+            body = resp.read().decode("utf-8")
+            assert "pve-school-r430" in body
+            assert "field-5g-van" in body
         with urllib.request.urlopen(f"{base}/runs") as resp:
             assert resp.status == 200
             assert "Orchestrátor" in resp.read().decode("utf-8")
