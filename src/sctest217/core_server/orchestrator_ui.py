@@ -1,4 +1,4 @@
-"""HTML pohledy řídicí stránky Orchestrátoru (/targets a /runs) pro SCTEST217 Core."""
+"""HTML pohledy řídicí stránky Orchestrátoru (/config, /targets a /runs) pro SCTEST217 Core."""
 
 from __future__ import annotations
 
@@ -7,25 +7,25 @@ from typing import Any, Dict, List
 
 
 _BASE_STYLE = """
-body{font-family:system-ui,sans-serif;max-width:1200px;margin:2rem auto;padding:0 1rem;color:#0f172a;}
-.nav a{display:inline-block;margin-right:0.7rem;padding:7px 13px;background:#0f172a;color:#fff;text-decoration:none;border-radius:6px;font-size:0.92rem;}
+body{font-family:system-ui,sans-serif;max-width:1240px;margin:2rem auto;padding:0 1rem;color:#0f172a;}
+.nav a{display:inline-block;margin-right:0.6rem;padding:7px 13px;background:#0f172a;color:#fff;text-decoration:none;border-radius:6px;font-size:0.92rem;}
 .nav a.active{background:#2563eb;}
 .card{background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:1rem 1.2rem;margin:1.1rem 0;}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;}
 label{display:flex;flex-direction:column;font-size:0.85rem;font-weight:600;color:#334155;gap:4px;}
 input,select,textarea{padding:7px 9px;border:1px solid #94a3b8;border-radius:5px;font-size:0.92rem;}
-button{padding:8px 15px;background:#2563eb;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:600;}
+button{padding:8px 14px;background:#2563eb;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:600;}
 button.secondary{background:#475569;}
-table{border-collapse:collapse;width:100%;margin-top:0.8rem;margin-bottom:1.8rem;font-size:0.9rem;}
-th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;}
+button.small{padding:4px 8px;font-size:0.78rem;}
+table{border-collapse:collapse;width:100%;margin-top:0.8rem;margin-bottom:1.8rem;font-size:0.88rem;}
+th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;vertical-align:top;}
 th{background:#1e293b;color:#fff;}
-.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:0.8rem;font-weight:700;}
-.badge-PASS,.badge-OK,.badge-COMPLETED{background:#dcfce7;color:#166534;}
-.badge-WARN,.badge-RUNNING,.badge-QUEUED{background:#fef9c3;color:#854d0e;}
-.badge-FAIL,.badge-BLOCK,.badge-FAILED{background:#fee2e2;color:#991b1b;}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:0.78rem;font-weight:700;}
+.badge-PASS,.badge-OK,.badge-COMPLETED,.badge-READY{background:#dcfce7;color:#166534;}
+.badge-WARN,.badge-RUNNING,.badge-QUEUED,.badge-PROVISIONING,.badge-DEPLOYING,.badge-ISOLATING,.badge-COLLECTING,.badge-ARCHIVING,.badge-ANALYZING,.badge-CLEANING_UP,.badge-UNCONFIGURED{background:#fef9c3;color:#854d0e;}
+.badge-FAIL,.badge-BLOCK,.badge-FAILED,.badge-ERROR,.badge-AUTH_FAILED{background:#fee2e2;color:#991b1b;}
 code{background:#f1f5f9;padding:2px 5px;border-radius:4px;}
 """
-
 
 CONNECTIVITY_LABELS: Dict[str, str] = {
     "ethernet": "Ethernet (metalický / optický LAN)",
@@ -40,6 +40,12 @@ ROUTING_LABELS: Dict[str, str] = {
     "router_l2": "Router / Switch L2 (VLAN / transparentní L2)",
     "router_nat": "Router L3 s NATováním (Masquerade)",
     "vpn_tunnel": "VPN tunel (WireGuard / OpenVPN mezi lokalitami)",
+}
+
+TEARDOWN_LABELS: Dict[str, str] = {
+    "destroy_nodes": "Smazat uzly po testu (pct destroy --purge)",
+    "stop_services": "Zastavit služby (ponechat LXC pro další běh)",
+    "keep_running": "Ponechat uzly i služby běžet (pro debug)",
 }
 
 
@@ -81,7 +87,7 @@ def render_config_page(
         f"<td>"
         f"<a href='/config?edit={html.escape(e['env_id'])}' style='margin-right:8px;'>✏️ Upravit</a>"
         f"<form method='POST' action='/ui/config/{html.escape(e['env_id'])}/delete' style='display:inline;' onsubmit=\"return confirm('Smazat prostředí {html.escape(e['env_id'])}?');\">"
-        f"<button type='submit' style='background:#dc2626;padding:4px 8px;font-size:0.78rem;'>Smazat</button></form>"
+        f"<button type='submit' class='small' style='background:#dc2626;'>Smazat</button></form>"
         f"</td>"
         f"</tr>"
         for e in environments
@@ -110,7 +116,7 @@ def render_config_page(
     <div class="nav">
       <a href="/">← Přehled SCTEST217</a>
       <a href="/config" class="active">⚙️ Konfigurace sestav &amp; sítí</a>
-      <a href="/targets">🖥️ Registrované počítače</a>
+      <a href="/targets">🖥️ Registrované počítače &amp; SSH</a>
       <a href="/runs">🚀 Orchestrátor testů &amp; Compliance</a>
     </div>
     {msg_html}
@@ -118,7 +124,7 @@ def render_config_page(
       <h3>{html.escape(form_title)}</h3>
       <form method="POST" action="/ui/config">
         <div class="grid">
-          <label>ID prostředí (slug) <input name="env_id" value="{html.escape(ed.get('env_id', ''))}" placeholder="např. home-lab, school-r430, field-5g" required></label>
+          <label>ID prostředí (slug) <input name="env_id" value="{html.escape(ed.get('env_id', ''))}" placeholder="např. home, school, field-5g" required></label>
           <label>Název sestavy <input name="name" value="{html.escape(ed.get('name', ''))}" placeholder="např. Polní mobilní 5G sestava" required></label>
           <label>Management podsíť (CIDR) <input name="mgmt_cidr" value="{html.escape(ed.get('mgmt_cidr', ''))}" placeholder="např. 192.168.0.0/24"></label>
           <label>Interní DDS základna (Slot 0) <input name="internal_dds_base_cidr" value="{html.escape(ed.get('internal_dds_base_cidr', '192.168.20.0/24'))}"></label>
@@ -128,7 +134,7 @@ def render_config_page(
           <label>Popis sestavy <input name="description" value="{html.escape(ed.get('description', ''))}" placeholder="Stručný popis HW a účelu"></label>
         </div>
         <label style="margin-top:0.8rem;">Poznámky k zapojení (switch, VLAN, Wi-Fi SSID, 5G modem, NAT pravidla)
-          <textarea name="notes" rows="2" placeholder="např. Proxmox + RPi5 přes L2 switch VLAN 20, 5G modem přes NAT">{html.escape(ed.get('notes', ''))}</textarea>
+          <textarea name="notes" rows="2" placeholder="např. Proxmox + RPi5 přes L2 switch VLAN 20, OpenWrt router s NAT">{html.escape(ed.get('notes', ''))}</textarea>
         </label>
         <p style="margin-top:0.9rem;">
           <button type="submit">Uložit konfiguraci prostředí</button>
@@ -148,39 +154,58 @@ def render_config_page(
 def render_targets_page(
     targets: List[Dict[str, Any]],
     environments: List[Dict[str, Any]] | None = None,
+    orchestrator_pubkey: str = "",
     message: str = "",
 ) -> str:
-    rows = "\n".join(
-        f"<tr>"
-        f"<td><b>{html.escape(t['target_id'])}</b></td>"
-        f"<td><code>{html.escape(t['site_profile'])}</code></td>"
-        f"<td>{html.escape(t['target_type'])}</td>"
-        f"<td><code>{html.escape(t['mgmt_ip'])}</code> ({html.escape(t['ssh_user'])})</td>"
-        f"<td><code>{html.escape(t['dds_ip'] or 'dynamicky (slot)')}</code> / {html.escape(t['dds_iface'])}</td>"
-        f"<td>{html.escape(t['arch'])}</td>"
-        f"<td>{t['cpu_cores']} vCPU / {t['ram_total_mb']} MB / {t['disk_free_gb']} GB free</td>"
-        f"</tr>"
-        for t in targets
-    ) or "<tr><td colspan='7'>Zatím nejsou zaregistrovány žádné cílové počítače.</td></tr>"
+    rows_list = []
+    for t in targets:
+        st = t.get("ssh_status") or "UNCONFIGURED"
+        tid_esc = html.escape(t["target_id"])
+        actions = (
+            f"<form method='POST' action='/ui/targets/{tid_esc}/probe' style='margin-bottom:4px;'>"
+            f"<button type='submit' class='small secondary'>🔍 Ověřit SSH &amp; HW</button></form>"
+            f"<form method='POST' action='/ui/targets/{tid_esc}/bootstrap' style='display:flex;gap:4px;align-items:center;'>"
+            f"<input type='password' name='password' placeholder='Jednorázové heslo' required style='width:125px;padding:3px 6px;font-size:0.78rem;'>"
+            f"<button type='submit' class='small' style='background:#059669;'>🔑 Nahrát klíč</button></form>"
+        )
+        rows_list.append(
+            f"<tr>"
+            f"<td><b>{tid_esc}</b><br><small>{html.escape(t.get('os_info') or '')}</small></td>"
+            f"<td><code>{html.escape(t['site_profile'])}</code></td>"
+            f"<td>{html.escape(t['target_type'])}</td>"
+            f"<td><code>{html.escape(t['mgmt_ip'])}:{int(t.get('ssh_port', 22) or 22)}</code> ({html.escape(t['ssh_user'])})<br><span class='badge badge-{html.escape(st)}'>{html.escape(st)}</span></td>"
+            f"<td><code>{html.escape(t['dds_ip'] or 'dynamicky (slot)')}</code> / {html.escape(t['dds_iface'])}</td>"
+            f"<td>{html.escape(t['arch'])}<br><small>{t['cpu_cores']} vCPU / {t['ram_total_mb']} MB / {t['disk_free_gb']} GB free</small></td>"
+            f"<td>{actions}</td>"
+            f"</tr>"
+        )
+    rows = "\n".join(rows_list) or "<tr><td colspan='7'>Zatím nejsou zaregistrovány žádné cílové počítače.</td></tr>"
 
     msg_html = f"<div class='card' style='border-color:#2563eb;'>{html.escape(message)}</div>" if message else ""
+    pubkey_html = (
+        f"<div class='card'><b>Veřejný SSH klíč orchestrátoru SCTEST217</b> (pro ruční vložení do OpenWrt LuCI / <code>~/.ssh/authorized_keys</code>):"
+        f"<pre style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:5px;overflow-x:auto;font-size:0.8rem;margin:0.5rem 0 0;'>{html.escape(orchestrator_pubkey)}</pre></div>"
+        if orchestrator_pubkey
+        else ""
+    )
 
     return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-    <title>Registrované cíle (Proxmox / RPi / SBC) – SCTEST217</title>
+    <title>Registrované cíle &amp; SSH bootstrap – SCTEST217</title>
     <style>{_BASE_STYLE}</style></head><body>
-    <h1>SCTEST217 – Registr výpočetních cílů (Proxmox, RPi, Banana Pi, Server)</h1>
+    <h1>SCTEST217 – Registr výpočetních cílů &amp; inicializace SSH klíčů</h1>
     <div class="nav">
       <a href="/">← Přehled SCTEST217</a>
       <a href="/config">⚙️ Konfigurace sestav &amp; sítí</a>
-      <a href="/targets" class="active">🖥️ Registrované počítače</a>
+      <a href="/targets" class="active">🖥️ Registrované počítače &amp; SSH</a>
       <a href="/runs">🚀 Orchestrátor testů &amp; Compliance</a>
     </div>
     {msg_html}
+    {pubkey_html}
     <div class="card">
-      <h3>Přidat / aktualizovat výpočetní uzel</h3>
+      <h3>Přidat / aktualizovat výpočetní uzel (Proxmox, RPi, Banana Pi, OpenWrt router)</h3>
       <form method="POST" action="/ui/targets">
         <div class="grid">
-          <label>ID uzlu <input name="target_id" placeholder="např. pve-node-01 nebo rpi5-cam-01" required></label>
+          <label>ID uzlu <input name="target_id" placeholder="např. pve-home-233, rpi5-01, owrt-01" required></label>
           <label>Prostředí / HW sestava
             <select name="site_profile">
               {_env_options_html(environments or [])}
@@ -191,27 +216,31 @@ def render_targets_page(
               <option value="proxmox_lxc_host">Proxmox LXC Host (dynamické pct)</option>
               <option value="bare_metal_sbc">Fyzický stroj / Raspberry Pi / Banana Pi</option>
               <option value="bare_metal_server">Fyzický server / Workstation</option>
+              <option value="openwrt_router">OpenWrt router (Dropbear SSH)</option>
             </select>
           </label>
           <label>Management IP <input name="mgmt_ip" placeholder="192.168.0.233" required></label>
           <label>SSH uživatel <input name="ssh_user" value="root"></label>
+          <label>SSH port <input type="number" name="ssh_port" value="22" min="1" max="65535"></label>
           <label>DDS IP (jen pro fyzický stroj) <input name="dds_ip" placeholder="192.168.20.51"></label>
           <label>Síťové rozhraní <input name="dds_iface" value="eth0"></label>
           <label>Architektura
             <select name="arch">
               <option value="amd64">amd64</option>
               <option value="arm64">arm64 (RPi / Banana Pi)</option>
+              <option value="armv7">armv7</option>
             </select>
           </label>
           <label>CPU jádra <input type="number" name="cpu_cores" value="4" min="1"></label>
-          <label>RAM celkem (MB) <input type="number" name="ram_total_mb" value="8192" min="512"></label>
-          <label>Volný disk (GB) <input type="number" step="0.1" name="disk_free_gb" value="100" min="1"></label>
+          <label>RAM celkem (MB) <input type="number" name="ram_total_mb" value="8192" min="64"></label>
+          <label>Volný disk (GB) <input type="number" step="0.1" name="disk_free_gb" value="100" min="0.1"></label>
         </div>
-        <p style="margin-top:0.9rem;"><button type="submit">Uložit cílový počítač</button></p>
+        <p style="margin-top:0.8rem;"><small>Tip: Po uložení použij u řádku tlačítko <b>🔑 Nahrát klíč</b> (jednorázové heslo se nikdy neukládá) pro automatické nahrání SSH klíče (včetně OpenWrt Dropbear) a autodetekci HW.</small></p>
+        <p style="margin-top:0.5rem;"><button type="submit">Uložit cílový počítač</button></p>
       </form>
     </div>
     <table>
-      <thead><tr><th>ID cíle</th><th>Lokalita</th><th>Typ</th><th>Mgmt IP</th><th>DDS IP / rozhraní</th><th>Arch</th><th>HW zdroje</th></tr></thead>
+      <thead><tr><th>ID cíle / OS</th><th>Prostředí</th><th>Typ</th><th>Mgmt IP / SSH stav</th><th>DDS IP / rozhraní</th><th>HW zdroje</th><th>Inicializace SSH &amp; HW</th></tr></thead>
       <tbody>{rows}</tbody>
     </table>
     </body></html>"""
@@ -223,23 +252,39 @@ def render_runs_page(
     projects: List[Dict[str, Any]],
     users: List[Dict[str, Any]],
     environments: List[Dict[str, Any]] | None = None,
+    clone_run: Dict[str, Any] | None = None,
     message: str = "",
 ) -> str:
-    target_opts = "\n".join(
-        f'<option value="{html.escape(t["target_id"])}">{html.escape(t["target_id"])} '
-        f'[{html.escape(t["site_profile"])} | {html.escape(t["target_type"])} | {t["ram_total_mb"]} MB RAM, {t["disk_free_gb"]} GB free]</option>'
-        for t in targets
-    ) or '<option value="">-- Nejprve zaregistruj počítač v /targets --</option>'
+    cl = clone_run or {}
+    cl_roles = {n["role"]: n["target_id"] for n in (cl.get("topology") or [])}
+    cl_qos = cl.get("qos_expected") or {}
+
+    def _target_opts(selected_tid: str = "") -> str:
+        if not targets:
+            return '<option value="">-- Nejprve zaregistruj počítač v /targets --</option>'
+        return "\n".join(
+            f'<option value="{html.escape(t["target_id"])}"{" selected" if t["target_id"] == selected_tid else ""}>'
+            f'{html.escape(t["target_id"])} [{html.escape(t["site_profile"])} | {html.escape(t["target_type"])} | {t["ram_total_mb"]} MB RAM]</option>'
+            for t in targets
+        )
 
     proj_opts = "\n".join(
-        f'<option value="{html.escape(p["project_id"])}">{html.escape(p["project_id"])} – {html.escape(p["title"])}</option>'
+        f'<option value="{html.escape(p["project_id"])}"{" selected" if p["project_id"] == cl.get("project_id") else ""}>'
+        f'{html.escape(p["project_id"])} – {html.escape(p["title"])}</option>'
         for p in projects
     ) or '<option value="5gtestbed">5gtestbed (výchozí)</option>'
 
     user_opts = "\n".join(
-        f'<option value="{html.escape(u["username"])}">{html.escape(u["username"])} ({html.escape(u["displayname"])})</option>'
+        f'<option value="{html.escape(u["username"])}"{" selected" if u["username"] == cl.get("operator_username") else ""}>'
+        f'{html.escape(u["username"])} ({html.escape(u["displayname"])})</option>'
         for u in users
     ) or '<option value="mrichter">mrichter</option>'
+
+    def _sel_opts(items: List[tuple[str, str]], selected: str) -> str:
+        return "\n".join(
+            f'<option value="{html.escape(k)}"{" selected" if k == selected else ""}>{html.escape(lbl)}</option>'
+            for k, lbl in items
+        )
 
     active_states = {"QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
     has_active = any(r["state"] in active_states for r in runs)
@@ -247,22 +292,28 @@ def render_runs_page(
 
     run_rows_list = []
     for r in runs:
+        rid_esc = html.escape(r["run_id"])
         stop_btn = (
-            f"<form method='POST' action='/ui/runs/{html.escape(r['run_id'])}/stop' style='margin-top:6px;'>"
-            f"<button type='submit' style='background:#dc2626;padding:4px 9px;font-size:0.8rem;'>⏹ Zastavit &amp; archivovat</button></form>"
+            f"<form method='POST' action='/ui/runs/{rid_esc}/stop' style='margin-top:5px;'>"
+            f"<button type='submit' class='small' style='background:#dc2626;'>⏹ Zastavit</button></form>"
             if r["state"] in active_states
             else ""
         )
+        clone_btn = (
+            f"<a href='/runs?clone={rid_esc}' style='display:inline-block;margin-top:5px;padding:3px 7px;"
+            f"background:#475569;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🔁 Zkopírovat / Opakovat</a>"
+        )
         log_html = (
             f"<details {'open' if r['state'] in active_states or r['state'] == 'FAILED' else ''}>"
-            f"<summary style='cursor:pointer;font-size:0.82rem;color:#2563eb;'>Log běhu</summary>"
-            f"<pre style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:5px;font-size:0.78rem;max-width:460px;overflow-x:auto;white-space:pre-wrap;'>{html.escape(r.get('log_excerpt') or '—')}</pre>"
+            f"<summary style='cursor:pointer;font-size:0.8rem;color:#2563eb;'>Log běhu</summary>"
+            f"<pre style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:5px;font-size:0.76rem;max-width:460px;overflow-x:auto;white-space:pre-wrap;'>{html.escape(r.get('log_excerpt') or '—')}</pre>"
             f"</details>"
         )
+        parent_info = f"<br><small>Kopie z: <code>{html.escape(r['parent_run_id'])}</code></small>" if r.get("parent_run_id") else ""
         run_rows_list.append(
             f"<tr>"
-            f"<td><code>{html.escape(r['run_id'])}</code>{stop_btn}</td>"
-            f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])})</small>{log_html}</td>"
+            f"<td><code>{rid_esc}</code>{parent_info}<br>{clone_btn}{stop_btn}</td>"
+            f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])}) | úklid: {html.escape(r.get('teardown_policy', 'destroy_nodes'))}</small>{log_html}</td>"
             f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
             f"<td>{r['duration_planned_s']} s<br><small>skutečně: {r.get('duration_actual_s', 0)} s | max: {(r.get('preflight') or {}).get('max_safe_duration_s', '—')} s</small></td>"
             f"<td><span class='badge badge-{html.escape(r['state'])}'>{html.escape(r['state'])}</span></td>"
@@ -272,7 +323,14 @@ def render_runs_page(
         )
     run_rows = "\n".join(run_rows_list) or "<tr><td colspan='7'>Zatím nebyly spuštěny žádné compliance testy.</td></tr>"
 
+    default_title = f"{cl['title']} (opakování)" if cl.get("title") else ""
+    form_heading = (
+        f"🔁 Opakování běhu '{cl['run_id']}' – zadej nový název (konfigurace zkopírována)"
+        if cl.get("run_id")
+        else "Nový automatizovaný testovací běh (Ansible + kapacitní preflight)"
+    )
     msg_html = f"<div class='card' style='border-color:#2563eb;'>{html.escape(message)}</div>" if message else ""
+    lw_checked = " checked" if (cl.get("preflight") or {}).get("lightweight_ram") else ""
 
     return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
     {auto_refresh}
@@ -282,70 +340,59 @@ def render_runs_page(
     <div class="nav">
       <a href="/">← Přehled SCTEST217</a>
       <a href="/config">⚙️ Konfigurace sestav &amp; sítí</a>
-      <a href="/targets">🖥️ Registrované počítače</a>
+      <a href="/targets">🖥️ Registrované počítače &amp; SSH</a>
       <a href="/runs" class="active">🚀 Orchestrátor testů &amp; Compliance</a>
     </div>
     {msg_html}
     <div class="card">
-      <h3>Nový automatizovaný testovací běh (s kapacitní preflight kontrolou)</h3>
+      <h3>{html.escape(form_heading)}</h3>
       <form id="runForm" method="POST" action="/ui/runs">
+        <input type="hidden" name="parent_run_id" value="{html.escape(cl.get('run_id', ''))}">
         <div class="grid">
           <label>Projekt Kadi4Mat <select name="project_id">{proj_opts}</select></label>
           <label>Operátor (KDO) <select name="operator_username">{user_opts}</select></label>
-          <label>Název testu <input name="title" placeholder="např. URLLC 5QI 82 compliance 10 min" required></label>
+          <label>Název testu <input name="title" value="{html.escape(default_title)}" placeholder="např. URLLC 5QI 82 compliance" required></label>
           <label>Prostředí / HW sestava
             <select name="site_profile">
-              {_env_options_html(environments or [])}
+              {_env_options_html(environments or [], selected=cl.get('site_profile', ''))}
             </select>
           </label>
-          <label>Délka testu (sekundy) <input type="number" name="duration_planned_s" value="60" min="10" required></label>
+          <label>Git repozitář projektu (volitelné, přepíše výchozí) <input name="repo_url" value="{html.escape(cl.get('repo_url', ''))}" placeholder="https://github.com/... nebo root@host:/path"></label>
+          <label>Git větev / tag / SHA <input name="repo_ref" value="{html.escape(cl.get('repo_ref', ''))}" placeholder="master / main"></label>
+          <label>Délka testu (sekundy) <input type="number" name="duration_planned_s" value="{int(cl.get('duration_planned_s', 60))}" min="10" required></label>
           <label>DDS Vendor
-            <select name="dds_vendor">
-              <option value="CycloneDDS">CycloneDDS</option>
-              <option value="FastDDS">FastDDS</option>
-              <option value="ConnextDDS">RTI Connext DDS</option>
-              <option value="CoreDX">CoreDX</option>
-            </select>
+            <select name="dds_vendor">{_sel_opts([('CycloneDDS','CycloneDDS'),('FastDDS','FastDDS'),('ConnextDDS','RTI Connext DDS'),('CoreDX','CoreDX')], cl.get('dds_vendor', 'CycloneDDS'))}</select>
           </label>
           <label>5G QoS profil
-            <select name="network_5g_profile">
-              <option value="5QI 82 URLLC">5QI 82 URLLC</option>
-              <option value="5QI 9 Best Effort">5QI 9 Best Effort</option>
-            </select>
+            <select name="network_5g_profile">{_sel_opts([('5QI 82 URLLC','5QI 82 URLLC'),('5QI 9 Best Effort','5QI 9 Best Effort')], cl.get('network_5g_profile', '5QI 82 URLLC'))}</select>
           </label>
           <label>Režim záznamu PCAP
-            <select name="pcap_mode">
-              <option value="headers_only">Pouze hlavičky RTPS (výchozí)</option>
-              <option value="full_with_video">Plný záznam včetně videa (vysoké nároky na disk)</option>
-            </select>
+            <select name="pcap_mode">{_sel_opts([('headers_only','Pouze hlavičky RTPS (výchozí)'),('full_with_video','Plný záznam včetně videa')], cl.get('pcap_mode', 'headers_only'))}</select>
           </label>
           <label>Očekávaná DDS Reliability
-            <select name="qos_reliability">
-              <option value="RELIABLE">RELIABLE</option>
-              <option value="BEST_EFFORT">BEST_EFFORT</option>
-            </select>
+            <select name="qos_reliability">{_sel_opts([('RELIABLE','RELIABLE'),('BEST_EFFORT','BEST_EFFORT')], cl_qos.get('reliability', 'RELIABLE'))}</select>
           </label>
           <label>Očekávaná DDS Durability
-            <select name="qos_durability">
-              <option value="TRANSIENT_LOCAL">TRANSIENT_LOCAL</option>
-              <option value="VOLATILE">VOLATILE</option>
-            </select>
+            <select name="qos_durability">{_sel_opts([('TRANSIENT_LOCAL','TRANSIENT_LOCAL'),('VOLATILE','VOLATILE')], cl_qos.get('durability', 'TRANSIENT_LOCAL'))}</select>
+          </label>
+          <label>Chování po skončení testu
+            <select name="teardown_policy">{_sel_opts(list(TEARDOWN_LABELS.items()), cl.get('teardown_policy', 'destroy_nodes'))}</select>
           </label>
         </div>
-        <h4 style="margin-top:1rem;">Přiřazení rolí na registrované počítače (Proxmox LXC / Raspberry Pi / Server)</h4>
+        <h4 style="margin-top:1rem;">Přiřazení rolí na registrované počítače (Proxmox LXC / Raspberry Pi / Server / OpenWrt)</h4>
         <div class="grid">
-          <label>dds-node <select name="target_dds_nodes">{target_opts}</select></label>
-          <label>ros2-node <select name="target_ros2_nodes">{target_opts}</select></label>
-          <label>gateway-node <select name="target_gateway_nodes">{target_opts}</select></label>
-          <label>monitor-node <select name="target_monitoring_nodes">{target_opts}</select></label>
+          <label>dds-node <select name="target_dds_nodes">{_target_opts(cl_roles.get('dds_nodes', ''))}</select></label>
+          <label>ros2-node <select name="target_ros2_nodes">{_target_opts(cl_roles.get('ros2_nodes', ''))}</select></label>
+          <label>gateway-node <select name="target_gateway_nodes">{_target_opts(cl_roles.get('gateway_nodes', ''))}</select></label>
+          <label>monitor-node <select name="target_monitoring_nodes">{_target_opts(cl_roles.get('monitoring_nodes', ''))}</select></label>
         </div>
         <div style="margin-top:0.8rem;display:flex;gap:18px;flex-wrap:wrap;align-items:center;">
-          <label style="flex-direction:row;align-items:center;"><input type="checkbox" name="lightweight_ram" value="1"> Odlehčený RAM profil (pro 8 GB stroje)</label>
-          <label style="flex-direction:row;align-items:center;"><input type="checkbox" name="cleanup_after" value="1" checked> Po skončení smazat LXC slot</label>
+          <label style="flex-direction:row;align-items:center;"><input type="checkbox" name="lightweight_ram" value="1"{lw_checked}> Odlehčený RAM profil (pro 8 GB stroje)</label>
         </div>
         <p style="margin-top:0.9rem;">
           <button type="button" class="secondary" onclick="checkPreflight()">🔍 Ověřit kapacitu (RAM / HDD / max. doba)</button>
-          <button type="submit">▶ Spustit test a archivovat do Kadi4Mat</button>
+          <button type="submit">▶ Spustit test přes Ansible a archivovat do Kadi4Mat</button>
+          {'<a href="/runs" style="margin-left:10px;">Zrušit kopii</a>' if cl.get('run_id') else ''}
         </p>
         <pre id="preflightOut" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;display:none;"></pre>
       </form>
@@ -353,7 +400,7 @@ def render_runs_page(
 
     <h2>Historie a stav testovacích běhů</h2>
     <table>
-      <thead><tr><th>RUN ID</th><th>Test / Operátor / Slot</th><th>DDS &amp; 5G / PCAP</th><th>Délka</th><th>Stav</th><th>Compliance</th><th>Kadi4Mat (01-bronze)</th></tr></thead>
+      <thead><tr><th>RUN ID / Akce</th><th>Test / Operátor / Slot</th><th>DDS &amp; 5G / PCAP</th><th>Délka</th><th>Stav</th><th>Compliance</th><th>Kadi4Mat (01-bronze)</th></tr></thead>
       <tbody>{run_rows}</tbody>
     </table>
 

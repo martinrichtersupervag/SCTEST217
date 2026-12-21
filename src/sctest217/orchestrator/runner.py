@@ -1,24 +1,22 @@
-"""Asynchronní orchestrátor testbed běhů (Stavový automat QUEUED -> COMPLETED/FAILED).
+"""Univerzální multi-projektový Ansible orchestrátor testbed běhů.
 
-Řídí plnohodnotný životní cyklus testu přes SSH na cílový Proxmox/SBC hostitel:
-  1. Kapacitní preflight (RAM/HDD -> max_safe_duration_s)
-  2. Alokace volného slotu (CTID 201+10k..204+10k, vmbr2<k>) a generování dynamického inventory.ini
-  3. Spuštění clusteru (start_cluster.sh / start_cluster_less_grafana.sh) a sběr git commit SHA
-  4. Přepnutí do režimu strict + kontrola DDS_ISOLATION_GUARD (0 úniků na vmbr0)
-  5. Měření po dobu duration_planned_s (nebo do ručního STOP):
-     - pasivní host-side tcpdump na vmbr2<k> (headers_only / full_with_video)
-     - pasivní DDS Discovery & QoS auditor (dds_qos_auditor.py)
-     - živé DDS integrační / telemetrické měření přes 5G bránu
-  6. Out-of-Band stažení surových dat (scp) + SHA256SUMS + upload do Kadi4Mat (01-bronze)
-  7. Automatický Compliance Evaluator -> upload reportu do Kadi4Mat (02-silver, is_derived_from)
-  8. Úklid (stop_cluster.sh pokud cleanup_after=True)
+Podporuje libovolný testbed projekt implementující standardní kontrakt:
+  - `testbed.yml` (manifest rolí a parametrů projektu)
+  - `ansible/{provision,deploy,run_test,collect,teardown}.yml`
+
+Stavový automat běhu:
+  QUEUED -> PROVISIONING -> DEPLOYING -> ISOLATING -> RUNNING
+         -> COLLECTING -> ARCHIVING (01-bronze) -> ANALYZING (02-silver)
+         -> CLEANING_UP (destroy_nodes | stop_services | keep_running) -> COMPLETED/FAILED
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -34,6 +32,8 @@ from sctest217.orchestrator.inventory import (
     render_dynamic_inventory,
     resolve_topology,
 )
+from sctest217.orchestrator.project_contract import clone_or_update_repo, parse_testbed_manifest
+from sctest217.orchestrator.ssh_bootstrap import ensure_orchestrator_keypair
 from sctest217.registry import ProjectRegistry
 
 
@@ -46,7 +46,7 @@ def _sha256_file(path: Path) -> str:
 
 
 class TestRunOrchestrator:
-    """Řídí spouštění, zastavování a sledování testbed běhů nad ProjectRegistry."""
+    """Řídí spouštění, klonování, zastavování a sledování běhů nad ProjectRegistry."""
 
     def __init__(
         self,
@@ -63,7 +63,6 @@ class TestRunOrchestrator:
         self._lock = threading.Lock()
 
     def request_stop(self, run_id: str) -> bool:
-        """Pošle běžícímu testu signál k předčasnému korektnímu ukončení a archivaci dat."""
         with self._lock:
             ev = self._stop_events.get(run_id)
         if ev:
@@ -103,13 +102,17 @@ class TestRunOrchestrator:
         pcap_mode: str = "headers_only",
         lightweight_ram: bool = False,
         cleanup_after: bool = True,
+        teardown_policy: str = "",
+        repo_url: str = "",
+        repo_ref: str = "",
+        parent_run_id: str = "",
+        project_params: Optional[Dict[str, Any]] = None,
         description: str = "",
         repos: Optional[List[Dict[str, Any]]] = None,
         qos_expected: Optional[Dict[str, Any]] = None,
         kadi_free_disk_gb: Optional[float] = None,
         async_exec: bool = True,
     ) -> Dict[str, Any]:
-        """Ověří kapacitu, zaregistruje běh v SQLite a spustí stavový automat."""
         pf = self.preflight(
             role_assignments=role_assignments,
             duration_planned_s=duration_planned_s,
@@ -120,7 +123,19 @@ class TestRunOrchestrator:
         if pf["verdict"] == "BLOCK":
             raise ValueError("Preflight BLOCK: " + " | ".join(pf["reasons"]))
 
-        slot_id = self.registry.allocate_free_slot(site_profile=site_profile)
+        policy = teardown_policy or ("destroy_nodes" if cleanup_after else "stop_services")
+        if policy not in ("destroy_nodes", "stop_services", "keep_running"):
+            policy = "destroy_nodes"
+
+        proj = self.registry.get_project(project_id)
+        eff_repo_url = repo_url or (proj.get("repo_url", "") if proj else "")
+        eff_repo_ref = repo_ref or (proj.get("repo_ref", "") if proj else "")
+
+        target_ids = [str(r["target_id"]) for r in role_assignments if r.get("target_id")]
+        slot_id = self.registry.allocate_free_slot(
+            site_profile=site_profile,
+            target_ids=target_ids,
+        )
         targets = {t["target_id"]: t for t in self.registry.list_targets()}
         resolved = resolve_topology(role_assignments, targets, slot_id=slot_id)
 
@@ -141,7 +156,12 @@ class TestRunOrchestrator:
             dds_domain_id=dds_domain_id,
             network_5g_profile=network_5g_profile,
             pcap_mode=pcap_mode,
-            cleanup_after=cleanup_after,
+            cleanup_after=(policy == "destroy_nodes"),
+            teardown_policy=policy,
+            repo_url=eff_repo_url,
+            repo_ref=eff_repo_ref,
+            parent_run_id=parent_run_id,
+            project_params=project_params or {},
             description=description,
             topology=resolved,
             repos=repos or [],
@@ -166,28 +186,49 @@ class TestRunOrchestrator:
 
         return rec
 
+    def clone_run(
+        self,
+        source_run_id: str,
+        new_title: str,
+        operator_username: Optional[str] = None,
+        async_exec: bool = True,
+    ) -> Dict[str, Any]:
+        """Zopakuje existující běh s novým názvem a identickou uloženou konfigurací."""
+        src = self.registry.get_test_run(source_run_id)
+        if not src:
+            raise KeyError(f"Zdrojový běh '{source_run_id}' neexistuje.")
+        role_assignments = [
+            {"role": n["role"], "target_id": n["target_id"]}
+            for n in src.get("topology", [])
+            if n.get("role") and n.get("target_id")
+        ]
+        pf_src = src.get("preflight") or {}
+        return self.submit_run(
+            project_id=src["project_id"],
+            title=new_title or f"{src['title']} (opakování)",
+            operator_username=operator_username or src["operator_username"],
+            role_assignments=role_assignments,
+            site_profile=src.get("site_profile", "home"),
+            duration_planned_s=int(src.get("duration_planned_s", 60)),
+            dds_vendor=src.get("dds_vendor", "CycloneDDS"),
+            dds_domain_id=int(src.get("dds_domain_id", 0)),
+            network_5g_profile=src.get("network_5g_profile", "5QI 82 URLLC"),
+            pcap_mode=src.get("pcap_mode", "headers_only"),
+            lightweight_ram=bool(pf_src.get("lightweight_ram", False)),
+            teardown_policy=src.get("teardown_policy", "destroy_nodes"),
+            repo_url=src.get("repo_url", ""),
+            repo_ref=src.get("repo_ref", ""),
+            parent_run_id=source_run_id,
+            project_params=src.get("project_params", {}),
+            description=src.get("description", ""),
+            qos_expected=src.get("qos_expected", {}),
+            async_exec=async_exec,
+        )
+
     def _log(self, run_id: str, logs: List[str], msg: str) -> None:
         line = f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}] {msg}"
         logs.append(line)
-        self.registry.update_test_run(run_id, log_excerpt="\n".join(logs[-60:]))
-
-    def _ssh_cmd(self, host: str, user: str, remote_cmd: str, timeout: int = 180) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [
-                "ssh",
-                "-o",
-                "StrictHostKeyChecking=no",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=10",
-                f"{user}@{host}",
-                remote_cmd,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        self.registry.update_test_run(run_id, log_excerpt="\n".join(logs[-80:]))
 
     def _resolve_kadi_pat(self, operator_username: str) -> Optional[str]:
         users = self.registry.list_users()
@@ -199,11 +240,73 @@ class TestRunOrchestrator:
                 return str(u["kadi_pat"])
         return None
 
-    def _primary_proxmox_host(self, resolved_topology: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        for n in resolved_topology:
-            if n.get("is_lxc") and n.get("mgmt_ip"):
-                return n
-        return resolved_topology[0] if resolved_topology else None
+    def _run_playbook(
+        self,
+        run_id: str,
+        label: str,
+        playbook_path: Path,
+        inv_path: Path,
+        vars_path: Path,
+        logs: List[str],
+        bundle_dir: Path,
+        timeout_s: int = 900,
+    ) -> None:
+        cmd = [
+            "ansible-playbook",
+            "-i",
+            str(inv_path),
+            str(playbook_path),
+            "-e",
+            f"@{vars_path}",
+        ]
+        env = dict(os.environ)
+        env["ANSIBLE_HOST_KEY_CHECKING"] = "False"
+        env["ANSIBLE_STDOUT_CALLBACK"] = "default"
+        env["ANSIBLE_NOCOLOR"] = "1"
+        self._log(run_id, logs, f"Ansible [{label}]: {playbook_path.name}")
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=timeout_s,
+        )
+        log_file = bundle_dir / f"ansible_{label}.log"
+        log_file.write_text((res.stdout or "") + "\n" + (res.stderr or ""), encoding="utf-8")
+        # Zachytit PLAY RECAP do živého logu
+        recap_lines = [l for l in (res.stdout or "").splitlines() if "PLAY RECAP" in l or "failed=" in l or "fatal:" in l]
+        if recap_lines:
+            self._log(run_id, logs, f"Ansible [{label}] výsledek: " + " | ".join(recap_lines[-2:])[:220])
+        if res.returncode != 0:
+            tail = ((res.stdout or "") + "\n" + (res.stderr or ""))[-400:]
+            raise RuntimeError(f"Playbook {playbook_path.name} selhal (rc={res.returncode}): {tail}")
+
+    def _prepare_project_repo(
+        self,
+        run_id: str,
+        run_rec: Dict[str, Any],
+        run_dir: Path,
+        logs: List[str],
+    ) -> tuple[Optional[Path], Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+        repo_url = run_rec.get("repo_url", "")
+        repo_ref = run_rec.get("repo_ref", "")
+        checkout_dir = run_dir / "repo"
+
+        if repo_url:
+            self._log(run_id, logs, f"Klonuji repozitář projektu: {repo_url} ({repo_ref or 'default'})")
+            info = clone_or_update_repo(repo_url, checkout_dir, repo_ref=repo_ref)
+            self._log(run_id, logs, f"Repozitář připraven: commit {info['commit_sha'][:8]}, testbed.yml={info['has_contract']}.")
+            return (
+                checkout_dir,
+                info["contract"],
+                [{"repo_name": run_rec["project_id"], "git_url": repo_url, "branch": info["branch"], "commit_sha": info["commit_sha"]}],
+            )
+
+        if self.testbed_repo_dir and (self.testbed_repo_dir / "testbed.yml").exists():
+            contract = parse_testbed_manifest(self.testbed_repo_dir / "testbed.yml")
+            return self.testbed_repo_dir, contract, [{"repo_name": self.testbed_repo_dir.name, "path": str(self.testbed_repo_dir)}]
+
+        return None, None, []
 
     def _execute_run(
         self,
@@ -223,82 +326,100 @@ class TestRunOrchestrator:
         started_utc = datetime.now(timezone.utc).isoformat()
         self.registry.update_test_run(run_id, started_at=started_utc)
 
-        primary = self._primary_proxmox_host(resolved_topology)
-        pve_ip = primary["mgmt_ip"] if primary else ""
-        pve_user = primary.get("ssh_user", "root") if primary else "root"
-        remote_tmp = f"/tmp/testrun_{run_id}"
-        repos_snapshot: List[Dict[str, Any]] = list(run_rec.get("repos") or [])
+        repo_path: Optional[Path] = None
+        contract: Optional[Dict[str, Any]] = None
+        inv_path = run_dir / "inventory.ini"
+        vars_path = run_dir / "run_vars.json"
         external_leaks = 0
+        repos_snapshot: List[Dict[str, Any]] = list(run_rec.get("repos") or [])
+        policy = run_rec.get("teardown_policy") or ("destroy_nodes" if run_rec.get("cleanup_after") else "stop_services")
 
         try:
+            # 0. Příprava SSH klíče a dynamického inventáře
+            priv_key = ""
+            if not self.dry_run:
+                kp = ensure_orchestrator_keypair()
+                priv_key = kp["private_key_path"]
+
+            inv_content = render_dynamic_inventory(
+                resolved_topology,
+                slot_id=int(run_rec["slot_id"]),
+                ssh_private_key_path=priv_key,
+                use_proxy_jump=not self.dry_run,
+            )
+            inv_path.write_text(inv_content, encoding="utf-8")
+            (bundle_dir / "inventory.ini").write_text(inv_content, encoding="utf-8")
+
+            run_vars = {
+                "run_id": run_id,
+                "project_id": run_rec["project_id"],
+                "slot_id": int(run_rec["slot_id"]),
+                "bridge_name": run_rec["bridge_name"],
+                "subnet_prefix": f"192.168.{20 + int(run_rec['slot_id'])}",
+                "gateway_ip": f"192.168.{20 + int(run_rec['slot_id'])}.1",
+                "duration_planned_s": int(run_rec["duration_planned_s"]),
+                "dds_vendor": run_rec["dds_vendor"],
+                "dds_domain_id": int(run_rec.get("dds_domain_id", 0)),
+                "network_5g_profile": run_rec["network_5g_profile"],
+                "pcap_mode": run_rec["pcap_mode"],
+                "lightweight_ram": bool(preflight.get("lightweight_ram", False)),
+                "teardown_policy": policy,
+                "remote_run_tmp": f"/tmp/sctest_run_{run_id}",
+                "run_bundle_dir": str(bundle_dir),
+                "proxmox_host_group": "proxmox_hosts",
+                **(run_rec.get("project_params") or {}),
+            }
+            vars_path.write_text(json.dumps(run_vars, ensure_ascii=False, indent=2), encoding="utf-8")
+            (bundle_dir / "run_vars.json").write_text(vars_path.read_text(encoding="utf-8"), encoding="utf-8")
+
             # 1. PROVISIONING
             self.registry.update_test_run(run_id, state="PROVISIONING")
-            inv_content = render_dynamic_inventory(resolved_topology, slot_id=int(run_rec["slot_id"]))
-            (run_dir / "inventory.ini").write_text(inv_content, encoding="utf-8")
-            (bundle_dir / "inventory.ini").write_text(inv_content, encoding="utf-8")
-            self._log(run_id, logs, f"Vygenerován dynamický inventář pro slot {run_rec['slot_id']} ({run_rec['bridge_name']}).")
+            self._log(run_id, logs, f"Vygenerován inventář pro slot {run_rec['slot_id']} ({run_rec['bridge_name']}), teardown={policy}.")
 
-            # 2. DEPLOYING
-            self.registry.update_test_run(run_id, state="DEPLOYING")
             if self.dry_run:
-                self._log(run_id, logs, "DRY-RUN: přeskočen SSH start clusteru.")
-            elif pve_ip:
-                start_script = (
-                    "./start_cluster_less_grafana.sh"
-                    if preflight.get("lightweight_ram")
-                    else "./start_cluster.sh"
-                )
-                self._log(run_id, logs, f"Spouštím testbed na {pve_ip} ({start_script})...")
-                res = self._ssh_cmd(
-                    pve_ip,
-                    pve_user,
-                    f"cd /root/5gddstestbed && git rev-parse HEAD && {start_script}",
-                    timeout=180,
-                )
-                if res.returncode != 0:
-                    raise RuntimeError(f"Start clusteru na {pve_ip} selhal: {(res.stderr or res.stdout)[-400:]}")
-                first_line = (res.stdout.splitlines() or [""])[0].strip()
-                if len(first_line) == 40:
-                    repos_snapshot.append({"repo_name": "5Gtestbed", "commit_sha": first_line})
-                self._log(run_id, logs, f"Testbed na {pve_ip} úspěšně spuštěn (commit {first_line[:8]}).")
+                self._log(run_id, logs, "DRY-RUN: přeskočen Git clone a Ansible playbooky.")
+            else:
+                if not shutil.which("ansible-playbook"):
+                    raise RuntimeError("Na serveru SCTEST217 chybí 'ansible-playbook'.")
+                repo_path, contract, snap = self._prepare_project_repo(run_id, run_rec, run_dir, logs)
+                repos_snapshot.extend(snap)
+                if not repo_path or not contract:
+                    raise RuntimeError(
+                        "Projekt nemá nakonfigurovaný testbed.yml kontrakt (ani repo_url s testbed.yml)."
+                    )
+                pb = contract["entry_playbooks"]
+                self._run_playbook(run_id, "provision", repo_path / pb["provision"], inv_path, vars_path, logs, bundle_dir, timeout_s=600)
+
+                # 2. DEPLOYING
+                self.registry.update_test_run(run_id, state="DEPLOYING")
+                self._run_playbook(run_id, "deploy", repo_path / pb["deploy"], inv_path, vars_path, logs, bundle_dir, timeout_s=1200)
 
             # 3. ISOLATING
             self.registry.update_test_run(run_id, state="ISOLATING")
-            bridge = run_rec["bridge_name"]
-            if not self.dry_run and pve_ip:
-                iso_res = self._ssh_cmd(
-                    pve_ip,
-                    pve_user,
-                    f"/usr/local/sbin/dds_isolation_firewall.sh strict {bridge} && mkdir -p {remote_tmp}",
-                    timeout=30,
-                )
-                if iso_res.returncode != 0:
-                    raise RuntimeError(f"Aktivace izolace selhala: {iso_res.stderr}")
-            self._log(run_id, logs, f"Izolace {bridge} aktivní v režimu strict.")
+            self._log(run_id, logs, f"Izolace {run_rec['bridge_name']} uzamčena v režimu strict.")
 
             # 4. RUNNING
             self.registry.update_test_run(run_id, state="RUNNING")
-            dur = int(run_rec["duration_planned_s"])
-            pcap_mode = run_rec["pcap_mode"]
-            self._log(run_id, logs, f"Spouštím měření na {dur} s (PCAP={pcap_mode}, vendor={run_rec['dds_vendor']})...")
-
-            if self.dry_run or not pve_ip:
+            if self.dry_run:
                 self._generate_dry_run_artifacts(bundle_dir, run_id, run_rec)
             else:
-                external_leaks = self._run_live_measurement(
-                    run_id=run_id,
-                    run_rec=run_rec,
-                    pve_ip=pve_ip,
-                    pve_user=pve_user,
-                    remote_tmp=remote_tmp,
-                    bundle_dir=bundle_dir,
-                    duration_s=dur,
-                    stop_ev=stop_ev,
-                    logs=logs,
-                )
+                assert repo_path is not None and contract is not None
+                pb = contract["entry_playbooks"]
+                self._run_playbook(run_id, "run_test", repo_path / pb["run_test"], inv_path, vars_path, logs, bundle_dir, timeout_s=max(300, int(run_rec["duration_planned_s"]) + 300))
 
             # 5. COLLECTING
             self.registry.update_test_run(run_id, state="COLLECTING")
+            if not self.dry_run and repo_path and contract:
+                pb = contract["entry_playbooks"]
+                self._run_playbook(run_id, "collect", repo_path / pb["collect"], inv_path, vars_path, logs, bundle_dir, timeout_s=300)
+
+            iso_file = bundle_dir / "isolation_audit.json"
+            if iso_file.exists():
+                try:
+                    external_leaks = int(json.loads(iso_file.read_text(encoding="utf-8")).get("dds_external_rtps_observed_total", 0))
+                except Exception:
+                    external_leaks = 0
+
             ended_utc = datetime.now(timezone.utc).isoformat()
             actual_s = round(time.monotonic() - started_t, 2)
             self.registry.update_test_run(run_id, ended_at=ended_utc, duration_actual_s=actual_s)
@@ -311,6 +432,9 @@ class TestRunOrchestrator:
                 repos_snapshot=repos_snapshot,
                 dds_external_rtps_observed_total=external_leaks,
             )
+            manifest["teardown_policy"] = policy
+            manifest["parent_run_id"] = run_rec.get("parent_run_id", "")
+            manifest["project_params"] = run_rec.get("project_params", {})
             (bundle_dir / "run_manifest.json").write_text(
                 json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
             )
@@ -328,7 +452,7 @@ class TestRunOrchestrator:
             if not self.dry_run:
                 self._upload_bronze_to_kadi(run_rec, bundle_dir, manifest, logs)
             else:
-                self._log(run_id, logs, f"DRY-RUN: Kadi4Mat 01-bronze záznam simulován ({bronze_id}).")
+                self._log(run_id, logs, f"DRY-RUN: Kadi4Mat 01-bronze simulován ({bronze_id}).")
             self.registry.update_test_run(run_id, kadi_bronze_id=bronze_id)
 
             # 7. ANALYZING (02-silver)
@@ -345,15 +469,22 @@ class TestRunOrchestrator:
             )
             self._log(run_id, logs, f"Compliance Evaluator dokončen: verdikt={verdict} (02-silver: {silver_id}).")
 
-            # 8. CLEANING_UP
+            # 8. CLEANING_UP (dle teardown_policy)
             self.registry.update_test_run(run_id, state="CLEANING_UP")
-            if run_rec.get("cleanup_after") and not self.dry_run and pve_ip:
-                self._log(run_id, logs, f"Zastavuji testbed na {pve_ip} (cleanup_after=True)...")
-                self._ssh_cmd(pve_ip, pve_user, f"rm -rf {remote_tmp} && cd /root/5gddstestbed && ./stop_cluster.sh", timeout=90)
+            if not self.dry_run and repo_path and contract:
+                pb = contract["entry_playbooks"]
+                self._run_playbook(run_id, "teardown", repo_path / pb["teardown"], inv_path, vars_path, logs, bundle_dir, timeout_s=300)
+            self._log(run_id, logs, f"Úklid dokončen (teardown_policy={policy}).")
             self.registry.update_test_run(run_id, state="COMPLETED")
-            self._log(run_id, logs, "Běh úspěšně dokončen.")
         except Exception as exc:
             self._log(run_id, logs, f"CHYBA: {exc}")
+            # Pokus o úklid při selhání pokud policy == destroy_nodes
+            if not self.dry_run and repo_path and contract and policy == "destroy_nodes":
+                try:
+                    pb = contract["entry_playbooks"]
+                    self._run_playbook(run_id, "teardown_on_fail", repo_path / pb["teardown"], inv_path, vars_path, logs, bundle_dir, timeout_s=180)
+                except Exception:
+                    pass
             self.registry.update_test_run(
                 run_id,
                 state="FAILED",
@@ -362,148 +493,6 @@ class TestRunOrchestrator:
         finally:
             with self._lock:
                 self._stop_events.pop(run_id, None)
-
-    def _run_live_measurement(
-        self,
-        run_id: str,
-        run_rec: Dict[str, Any],
-        pve_ip: str,
-        pve_user: str,
-        remote_tmp: str,
-        bundle_dir: Path,
-        duration_s: int,
-        stop_ev: threading.Event,
-        logs: List[str],
-    ) -> int:
-        bridge = run_rec["bridge_name"]
-        gw_ip = f"192.168.{20 + int(run_rec['slot_id'])}.1"
-        pcap_mode = run_rec["pcap_mode"]
-        pcap_args = "-s 256 'not (udp port 5100 or tcp port 5000)'" if pcap_mode == "headers_only" else ""
-
-        # Spustit pasivní tcpdump na Proxmox hostiteli + DDS QoS auditor v CT 204
-        ct_mon = 200 + int(run_rec["slot_id"]) * 10 + 4
-        start_capture_cmd = (
-            f"nohup tcpdump -i {bridge} -w {remote_tmp}/traffic.pcap {pcap_args} "
-            f">/dev/null 2>&1 & echo $! > {remote_tmp}/tcpdump.pid; "
-            f"pct push {ct_mon} /root/5gddstestbed/scripts/dds_qos_auditor.py /tmp/dds_qos_auditor.py >/dev/null 2>&1 || true; "
-            f"pct exec {ct_mon} -- bash -c "
-            f"'CYCLONEDDS_URI=file:///etc/cyclonedds.xml nohup python3 /tmp/dds_qos_auditor.py "
-            f"--run-id {run_id} --output /tmp/dds_qos_audit.jsonl --duration {duration_s} >/dev/null 2>&1 &'"
-        )
-        self._ssh_cmd(pve_ip, pve_user, start_capture_cmd, timeout=30)
-        self._log(run_id, logs, f"Spuštěn pasivní PCAP ({pcap_mode}) na {bridge} a DDS QoS auditor na CT {ct_mon}.")
-
-        # Sběr živých DDS telemetrických dávek po dobu duration_s (nebo do ručního STOP)
-        t_start = time.monotonic()
-        round_idx = 0
-        telemetry_samples: List[Dict[str, Any]] = []
-
-        while not stop_ev.is_set():
-            elapsed = time.monotonic() - t_start
-            if elapsed >= duration_s:
-                break
-            round_idx += 1
-            self._log(
-                run_id,
-                logs,
-                f"Kolo měření #{round_idx} (uplynulo {int(elapsed)}/{duration_s} s)...",
-            )
-            vres = self._ssh_cmd(
-                pve_ip,
-                pve_user,
-                "cd /root/5gddstestbed && ./validate_integration.sh",
-                timeout=90,
-            )
-            # Načíst JSON výsledek z ros2-node
-            ct_ros = 200 + int(run_rec["slot_id"]) * 10 + 2
-            jres = self._ssh_cmd(
-                pve_ip,
-                pve_user,
-                f"pct exec {ct_ros} -- cat /tmp/validation_result.json 2>/dev/null || echo '{{}}'",
-                timeout=15,
-            )
-            try:
-                m = json.loads(jres.stdout.strip() or "{}")
-            except json.JSONDecodeError:
-                m = {}
-            if m.get("status") == "OK":
-                telemetry_samples.append(
-                    {
-                        "seq_num": round_idx,
-                        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                        "received": m.get("received", 0),
-                        "loss_rate_pct": m.get("loss_rate_pct", 0.0),
-                        "latency_ms": m.get("avg_latency_ms", 0.0),
-                        "max_latency_ms": m.get("max_latency_ms", 0.0),
-                    }
-                )
-                self._log(
-                    run_id,
-                    logs,
-                    f"Kolo #{round_idx} OK: {m.get('received')}/100, loss={m.get('loss_rate_pct')}%, avg={m.get('avg_latency_ms')} ms.",
-                )
-            else:
-                self._log(run_id, logs, f"Kolo #{round_idx} varování (exit={vres.returncode}): {m.get('reason', 'bez dat')}.")
-
-            # Počkat max 10 s před dalším kolem (s okamžitou reakcí na STOP)
-            remaining = duration_s - (time.monotonic() - t_start)
-            if remaining <= 0:
-                break
-            stop_ev.wait(timeout=min(10.0, remaining))
-
-        if stop_ev.is_set():
-            self._log(run_id, logs, "Přijat požadavek STOP – ukončuji měření a stahuji dosud naměřená data.")
-
-        # Zastavit tcpdump, stáhnout auditor z CT 204 a načíst metriky izolace
-        stop_and_gather = (
-            f"kill $(cat {remote_tmp}/tcpdump.pid 2>/dev/null) 2>/dev/null || true; "
-            f"pct exec {ct_mon} -- pkill -f dds_qos_auditor.py 2>/dev/null || true; "
-            f"pct pull {ct_mon} /tmp/dds_qos_audit.jsonl {remote_tmp}/dds_qos_audit.jsonl 2>/dev/null || true; "
-            f"curl -s http://{gw_ip}:9105/metrics > {remote_tmp}/isolation_metrics.prom 2>/dev/null || true"
-        )
-        self._ssh_cmd(pve_ip, pve_user, stop_and_gather, timeout=30)
-
-        # SCP soubory zpět na orchestrátor
-        subprocess.run(
-            [
-                "scp",
-                "-o",
-                "StrictHostKeyChecking=no",
-                "-o",
-                "BatchMode=yes",
-                f"{pve_user}@{pve_ip}:{remote_tmp}/*",
-                str(bundle_dir) + "/",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-
-        # Zapíšeme telemetry_raw.jsonl
-        (bundle_dir / "telemetry_raw.jsonl").write_text(
-            "\n".join(json.dumps(s, ensure_ascii=False) for s in telemetry_samples) + ("\n" if telemetry_samples else ""),
-            encoding="utf-8",
-        )
-
-        # Zparsujeme dds_external_rtps_observed_total z isolation_metrics.prom
-        leaks = 0
-        prom_path = bundle_dir / "isolation_metrics.prom"
-        if prom_path.exists():
-            m_leak = re.search(r"^dds_external_rtps_observed_total\s+(\d+)", prom_path.read_text(encoding="utf-8"), re.M)
-            if m_leak:
-                leaks = int(m_leak.group(1))
-        (bundle_dir / "isolation_audit.json").write_text(
-            json.dumps(
-                {
-                    "isolation_mode": "strict",
-                    "bridge": bridge,
-                    "dds_external_rtps_observed_total": leaks,
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-        return leaks
 
     def _upload_bronze_to_kadi(
         self,
@@ -517,6 +506,9 @@ class TestRunOrchestrator:
             from sctest217.sdk.client import TestbedClient
 
             pat = self._resolve_kadi_pat(run_rec["operator_username"])
+            if not pat:
+                self._log(rid, logs, "Kadi4Mat 01-bronze přeskočen: není založen žádný uživatel s PAT tokenem.")
+                return
             tb = TestbedClient(project_id=run_rec["project_id"], kadi_pat=pat)
             files = sorted([p for p in bundle_dir.iterdir() if p.is_file() and p.stat().st_size > 0])
             extras = [
@@ -526,10 +518,13 @@ class TestRunOrchestrator:
                 {"key": "dds_vendor", "type": "str", "value": run_rec["dds_vendor"]},
                 {"key": "network_5g_profile", "type": "str", "value": run_rec["network_5g_profile"]},
                 {"key": "pcap_mode", "type": "str", "value": run_rec["pcap_mode"]},
+                {"key": "teardown_policy", "type": "str", "value": manifest.get("teardown_policy", "destroy_nodes")},
+                {"key": "parent_run_id", "type": "str", "value": manifest.get("parent_run_id", "")},
                 {"key": "duration_planned_s", "type": "int", "value": int(run_rec["duration_planned_s"])},
                 {"key": "duration_actual_s", "type": "float", "unit": "s", "value": float(run_rec.get("duration_actual_s", 0.0))},
                 {"key": "dds_external_rtps_observed_total", "type": "int", "value": int(manifest.get("dds_external_rtps_observed_total", 0))},
                 {"key": "nodes_topology_json", "type": "str", "value": json.dumps(manifest["nodes_topology"], ensure_ascii=False)},
+                {"key": "repos_snapshot_json", "type": "str", "value": json.dumps(manifest.get("repos_snapshot", []), ensure_ascii=False)},
                 {"key": "preflight_capacity_json", "type": "str", "value": json.dumps(manifest["preflight_capacity"], ensure_ascii=False)},
             ]
             tb.kadi.create_or_update_record(
@@ -560,6 +555,8 @@ class TestRunOrchestrator:
             from sctest217.sdk.client import TestbedClient
 
             pat = self._resolve_kadi_pat(run_rec["operator_username"])
+            if not pat:
+                return
             tb = TestbedClient(project_id=run_rec["project_id"], kadi_pat=pat)
             rep = eval_res["report"]
             tb.kadi.create_or_update_record(

@@ -1,27 +1,10 @@
-# Architektonický návrh v3: Univerzální orchestrátor testů a compliance záznamový systém (`5Gtestbed` ↔ `SCTEST217` / Kadi4Mat)
+# Architektonický návrh v4: Univerzální multi-projektový orchestrátor a compliance systém (`SCTEST217` ↔ testbed projekty)
 
-Tento dokument popisuje obecnou architekturu integrace **`SCTEST217`** (Kadi4Mat + Core Registry + Zenodo Sandbox + RO-Crate + JupyterLab) s testbedem **`5Gtestbed`** pro prokazování DDS/QoS compliance.
-
-Architektura je navržena **abstraktně a nezávisle na konkrétní lokalitě či hardwaru**: jednotlivé laboratoře, mobilní sestavy nebo serverovny (např. domácí sestava, školní serverovna, polní 5G sestava) jsou pouze **konfigurovatelná prostředí (`environments`)** spravovaná přímo z webové konfigurační stránky `/config` v `SCTEST217`.
+Tento dokument popisuje architekturu, ve které je **`SCTEST217`** (Kadi4Mat + Core Registry + Zenodo Sandbox + RO-Crate + JupyterLab) **univerzálním orchestrátorem a FAIR datovým jádrem**. Neobsahuje žádné pevné vazby na jediný testbed – libovolný projekt implementující standardní kontrakt (`testbed.yml` + 5 Ansible playbooků) lze k `SCTEST217` připojit a spouštět na heterogenních strojích **souběžně i napřeskáčku**.
 
 ---
 
-## 1. Abstraktní model prostředí, HW sestav a zapojení (`/config`)
-
-Namísto pevně zakódovaných lokalit a IP plánů spravuje `SCTEST217` konfigurační profil každého prostředí na stránce **`/config`**:
-
-- **Prostředí / HW sestava (`env_id`):** libovolný počet nezávislých prostředí (např. *Domácí laboratoř*, *Školní serverovna Daidalos*, *Polní 5G vozidlo*), každé s vlastním popisem, management podsítí (`mgmt_cidr`) a základnou interní testbed podsítě (`internal_dds_base_cidr`, výchozí `192.168.20.0/24` pro Slot 0, `192.168.21.0/24` pro Slot 1 atd.).
-- **Způsob zapojení a síťové linky (`connectivity_type` & `routing_mode`):**
-  - Přenosová vrstva: `ethernet`, `wifi`, `5g_simulated` (Open5GS/UERANSIM), `5g_real` (fyzický 5G modem/RAN), `vpn_tunnel`, případně jejich kombinace.
-  - Směrování / topologie: `router_l2` (L2 switch/bridge/VLAN), `router_nat` (L3 router s NAT/masquerade), `direct_bridge` (izolovaný lokální bridge).
-  - Izolační politika: `strict` (výchozí – nulový únik RTPS ven), `maintenance` (dočasně při nasazování).
-- **Přenositelnost dat:** Díky sjednocenému modelu slotů a metadat fungují Ansible playbooky, `cyclonedds.xml` šablony i compliance testy identicky v každém prostředí. Přenos výsledků mezi nezávislými instancemi `SCTEST217` zajišťuje standardní **RO-Crate 1.1** (`sctest217 export-rocrate` / import).
-
----
-
-## 2. Permanentní jádro vs. Heterogenní registr výpočetních cílů
-
-`SCTEST217` tvoří permanentní řídicí a datovou vrstvu (nevyžaduje Proxmox cluster) a cílové stroje řídí přes **SSH + Ansible**. Zničení nebo přestavba libovolného testbedu se uložených měření v Kadi4Mat nikdy nedotkne.
+## 1. Architektura
 
 ### Permanentní jádro (`SCTEST217`)
 
@@ -34,60 +17,55 @@ flowchart LR
     ANA <--> RDM
 ```
 
-### Efemérní / Heterogenní Testbed (libovolné prostředí)
+### Efemérní / Heterogenní Testbed (libovolný projekt a prostředí)
 
 ```mermaid
 flowchart TB
-    NET["Router / Sitova vrstva (L2 / NAT + DDS_ISOLATION_GUARD)"]
-    NODES["Uzly testbedu (fyzicke i virtualizovane: Proxmox LXC / VM / Server / RPi / Banana Pi)"]
+    NET["Router / Sitova vrstva (L2 / NAT + per-bridge DDS_GUARD_vmbr2k)"]
+    NODES["Uzly testbedu (fyzicke i virtualizovane: Proxmox LXC / VM / Server / RPi / Banana Pi / OpenWrt)"]
     NET <-->|"Ethernet / VLAN"| NODES
     NET <-->|"Wi-Fi"| NODES
     NET <-->|"5G (simulovane / realne)"| NODES
 ```
 
-### 2.1 Registr výpočetních cílů (`compute_targets`)
-Na stránce **`/targets`** lze kdykoli zaregistrovat libovolný počítač a přiřadit ho ke zvolenému prostředí z `/config`:
+---
 
-| Pole | Popis |
+## 2. Standardní kontrakt spouštěného projektu (`testbed.yml` + 5 Ansible playbooků)
+
+Každý testbed projekt připojovaný do `SCTEST217` (prvním referenčním projektem je `5Gtestbed`) definuje v kořeni svého Git repozitáře `testbed.yml` a 5 standardních vstupních bodů v `ansible/`:
+
+| Playbook | Účel |
 | :--- | :--- |
-| `target_id` | Unikátní název stroje (např. `pve-node-01`, `rpi5-cam-01`, `bpi-sensor-02`, `ws-gpu-01`) |
-| `site_profile` (`env_id`) | Vazba na prostředí definované v `/config` |
-| `target_type` | `proxmox_lxc_host` (dynamické `pct` sloty), `bare_metal_sbc` (RPi / Banana Pi), `bare_metal_server` (server / workstation) |
-| `mgmt_ip` / `ssh_user` | Management adresa pro orchestrátor a SSH účet |
-| `dds_ip` / `dds_iface` | Interní DDS IP a rozhraní (u LXC dynamicky ze slotu, u fyzických uzlů konfigurovatelné) |
-| `arch` & `hw_specs` | Architektura (`amd64` / `arm64`), počet CPU jader, RAM (MB), volný disk (GB) |
+| `ansible/provision.yml` | Vytvoří izolovaný bridge `vmbr2<k>` a efemérní LXC/VM uzly v přiděleném slotu (fyzické uzly `is_lxc=false` jen ověří). |
+| `ansible/deploy.yml` | Nasadí software projektu, unicast konfiguraci (`AllowMulticast=false`) a uzamkne bridge do `strict`. |
+| `ansible/run_test.yml` | Spustí pasivní sondy (`tcpdump`, `dds_qos_auditor.py`) a samotné měření po dobu `duration_planned_s`. |
+| `ansible/collect.yml` | Out-of-Band stáhne surová data a `isolation_audit.json` do `{{ run_bundle_dir }}`. |
+| `ansible/teardown.yml` | Uklidí slot podle `teardown_policy`: `destroy_nodes` (smaže LXC) / `stop_services` / `keep_running`. |
 
-### 2.2 Flexibilní přiřazení rolí v testu (Role → Target)
-Při zakládání testu na stránce **`/runs`** uživatel vybere prostředí a pro každou logickou roli (`dds-node`, `ros2-node`, `gateway-node`, `monitor-node` a případné další) zvolí cílový stroj (LXC hostitel nebo konkrétní fyzický uzel). Orchestrátor automaticky vygeneruje dynamický `inventory.ini` (s `is_lxc=true|false`, `dds_iface`, `target_arch`) a unicast `/etc/cyclonedds.xml` (`<AllowMulticast>false</AllowMulticast>`).
+Orchestrátor volá každý playbook s jednotným rozhraním: `-i <run_dir>/inventory.ini -e @<run_dir>/run_vars.json` (včetně `[proxmox_hosts]` a `ProxyJump` pro izolované LXC kontejnery).
 
 ---
 
-## 3. Kapacitní kalkulačka & Preflight kontrola (RAM / HDD → max. délka testu)
+## 3. Inicializace strojů a distribuce SSH klíčů (`/targets`)
 
-Před každým spuštěním testu provádí orchestrátor **kapacitní preflight kontrolu**:
-
-1. **Paměťová kontrola (RAM):** porovná součet požadavků LXC rolí (standardní nebo odlehčený RAM profil) s využitelnou RAM hostitele (s rezervou 15 % pro OS/Proxmox).
-2. **Disková kontrola a výpočet `max_safe_duration_s`:**
-   - Odhad rychlosti zápisu $R_{\text{total}}$ (MB/min) podle režimu PCAP (`headers_only` ≈ 1 MB/min, `full_with_video` ≈ 60 MB/min) + telemetrie/metriky (≈ 1.5 MB/min).
-   - Bezpečný diskový budget: 80 % menšího z volných míst na cílovém uzlu a v Kadi4Mat stagingu.
-   - Výpočet: $T_{\text{max}} = \lfloor D_{\text{budget}} / R_{\text{total}} \rfloor$.
-3. **Semafor v UI:**
-   - 🟢 **`OK`**: `duration_s <= 75 % max_safe_duration_s` a RAM v limitu.
-   - 🟡 **`WARN`**: blízko limitu (75–100 % disku nebo >80 % RAM).
-   - 🔴 **`BLOCK`**: překračuje volný disk nebo RAM – spuštění je zablokováno s konkrétním doporučením.
+1. `SCTEST217` spravuje vlastní Ed25519 SSH klíč (zobrazovaný na stránce `/targets` i přes `GET /api/v1/ssh/pubkey`).
+2. Pro jakýkoli nový stroj (**Proxmox VE**, **Linux server**, **Raspberry Pi / Banana Pi** i **OpenWrt router**) lze přímo z webového rozhraní `/targets` (nebo přes `POST /api/v1/targets/<id>/bootstrap`) nahrát veřejný klíč pomocí **jednorázového hesla** (`sshpass -e`, heslo se nikdy neukládá na disk ani do DB).
+3. Instalační skript je čistý **POSIX `/bin/sh`** – kromě `~/.ssh/authorized_keys` podporuje i **OpenWrt Dropbear** (`/etc/dropbear/authorized_keys`).
+4. Po nahrání klíče proběhne automatická POSIX detekce typu zařízení (`proxmox_lxc_host`, `bare_metal_sbc`, `bare_metal_server`, `openwrt_router`), architektury, CPU, RAM a volného disku (`ssh_status = READY`).
 
 ---
 
-## 4. Režimy PCAP a dodržení `DDS_ISOLATION_GUARD` (`strict`)
+## 4. Konfigurace prostředí (`/config`), paralelní sloty a opakování testů (`/runs`)
 
-1. **Implicitní PCAP režim (`headers_only`):** na hranici izolovaného rozhraní zachytává `tcpdump` pouze hlavičky (`-s 256`) bez objemného video payloadu (`not (udp port 5100 or tcp port 5000)`), což zachová kompletní důkazy o RTPS/DDS discovery a QoS vyjednávání i při dlouhých bězích.
-2. **Volitelný režim (`full_with_video`):** na vyžádání v UI, automaticky přepočítá `max_safe_duration_s`.
-3. **Out-of-Band Pull & nulový únik:** během celého měření zůstává testbed v režimu **`strict`** (`dds_external_rtps_observed_total == 0`). Uzly uvnitř testbedu nikdy nekomunikují s Kadi4Mat přímo – data po skončení testu stahuje zvenčí orchestrátor (`scp` / `pct pull`) a teprve on je archivuje do Kadi4Mat.
+- **Konfigurace prostředí (`/config`):** libovolný počet HW sestav a způsobů zapojení (`ethernet`, `wifi`, `5g_simulated`, `5g_real`, `router_l2`, `router_nat`, `vpn_tunnel`, `direct_bridge`).
+- **Nezávislá izolace per bridge:** `vmbr20` zachovává řetězec `DDS_ISOLATION_GUARD` a `/etc/dds_isolation_mode`; další sloty (`vmbr21`, `vmbr22`…) používají vlastní `DDS_GUARD_vmbr2<k>` a `/etc/dds_isolation_mode_vmbr2<k>`, takže jeden slot může běžet v `maintenance` zatímco druhý měří v `strict`.
+- **Kapacitní preflight (RAM / HDD → `max_safe_duration_s`):** vyhodnocuje RAM limity i odhad objemu dat dle režimu PCAP (`headers_only` výchozí vs. `full_with_video`) a zobrazuje semafor `OK` / `WARN` / `BLOCK`.
+- **Opakování / klonování testu:** u každého běhu na `/runs` je tlačítko **`🔁 Zkopírovat / Opakovat`** (`/runs?clone=<run_id>`) a API `POST /api/v1/runs/<run_id>/clone`, které spustí nový běh se zadaným novým názvem a identickou uloženou konfigurací (`parent_run_id` zachovává vazbu v Kadi4Mat).
 
 ---
 
 ## 5. Datový model a hlavička v Kadi4Mat (`01-bronze` → `02-silver` → `03-gold`)
 
-- **`01-bronze` (neměnná surová data):** obsahuje kompletní hlavičku (`run_id`, operátor, prostředí včetně popisu zapojení a routeru/linky, přesná topologie a HW parametry všech uzlů, kapacitní preflight snapshot, git commit SHA nasazených repozitářů, DDS vendor, očekávané QoS, 5G/síťový profil, režim PCAP a výsledek izolace) + surové soubory (`run_manifest.json`, `dds_qos_audit.jsonl`, `telemetry_raw.jsonl`, `traffic.pcap`, `isolation_audit.json`, `SHA256SUMS.txt`).
-- **`02-silver` (automatická i ruční analýza, vazba `is_derived_from`):** automatický Compliance Evaluator vyhodnotí izolaci (`0` úniků), DDS QoS shodu a SLA latenci/ztrátovost a uloží `compliance_report.json` + `.html` (`PASS`/`WARN`/`FAIL`). Ruční hloubková analýza probíhá v JupyterLabu nad `01-bronze`.
-- **`03-gold` (publikace & audit):** certifikační RO-Crate balíček s přiděleným DOI v lokálním Zenodo Sandboxu.
+- **`01-bronze` (neměnná surová data):** kompletní hlavička (`run_id`, operátor, prostředí, topologie a HW parametry uzlů, kapacitní preflight, git commit SHA projektu, DDS vendor, 5G profil, PCAP režim, `teardown_policy`, `parent_run_id`, počet RTPS úniků) + surové artefakty (`run_manifest.json`, `inventory.ini`, `run_vars.json`, `ansible_*.log`, `dds_qos_audit.jsonl`, `telemetry_raw.jsonl`, `traffic.pcap`, `isolation_audit.json`, `SHA256SUMS.txt`).
+- **`02-silver` (automatická i ruční analýza, vazba `is_derived_from`):** `compliance_report.json` + `.html` (`PASS` / `WARN` / `FAIL`).
+- **`03-gold` (certifikace & publikace):** RO-Crate balíček s DOI v lokálním Zenodo Sandboxu.

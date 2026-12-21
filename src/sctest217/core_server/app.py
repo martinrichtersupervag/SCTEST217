@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import json
 import os
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,11 @@ from sctest217.core_server.tutorials import (
 )
 from sctest217.kadi.user_provisioner import provision_kadi_user, sync_pat_and_seed_projects
 from sctest217.orchestrator.runner import TestRunOrchestrator
+from sctest217.orchestrator.ssh_bootstrap import (
+    bootstrap_target_ssh,
+    get_public_key,
+    probe_target_ssh,
+)
 from sctest217.registry import ProjectRegistry
 
 
@@ -91,6 +97,78 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 self._send_json(200, registry.list_environments())
                 return
 
+            if self.path.startswith("/api/v1/targets/") and self.path.endswith("/bootstrap"):
+                tid = self.path[len("/api/v1/targets/") : -len("/bootstrap")].strip("/")
+                t = registry.get_target(tid)
+                if not t:
+                    self._send_json(404, {"error": "Target not found"})
+                    return
+                try:
+                    res = bootstrap_target_ssh(
+                        mgmt_ip=t["mgmt_ip"],
+                        password=str(data.get("password", "")),
+                        ssh_user=t.get("ssh_user", "root"),
+                        ssh_port=int(t.get("ssh_port", 22) or 22),
+                    )
+                    now = datetime.now(timezone.utc).isoformat()
+                    if res.get("ok"):
+                        registry.upsert_target(
+                            target_id=tid,
+                            mgmt_ip=t["mgmt_ip"],
+                            site_profile=t["site_profile"],
+                            target_type=res.get("target_type", t["target_type"]),
+                            ssh_user=t.get("ssh_user", "root"),
+                            ssh_port=int(t.get("ssh_port", 22) or 22),
+                            ssh_status="READY",
+                            ssh_checked_at=now,
+                            os_info=res.get("os_info", ""),
+                            dds_ip=t.get("dds_ip", ""),
+                            dds_iface=t.get("dds_iface", "eth0"),
+                            arch=res.get("arch", t["arch"]),
+                            cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
+                            ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
+                            disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                            disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
+                        )
+                    self._send_json(200 if res.get("ok") else 400, res)
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if self.path.startswith("/api/v1/targets/") and self.path.endswith("/probe"):
+                tid = self.path[len("/api/v1/targets/") : -len("/probe")].strip("/")
+                t = registry.get_target(tid)
+                if not t:
+                    self._send_json(404, {"error": "Target not found"})
+                    return
+                res = probe_target_ssh(
+                    mgmt_ip=t["mgmt_ip"],
+                    ssh_user=t.get("ssh_user", "root"),
+                    ssh_port=int(t.get("ssh_port", 22) or 22),
+                )
+                now = datetime.now(timezone.utc).isoformat()
+                if res.get("ok"):
+                    registry.upsert_target(
+                        target_id=tid,
+                        mgmt_ip=t["mgmt_ip"],
+                        site_profile=t["site_profile"],
+                        target_type=res.get("target_type", t["target_type"]),
+                        ssh_user=t.get("ssh_user", "root"),
+                        ssh_port=int(t.get("ssh_port", 22) or 22),
+                        ssh_status="READY",
+                        ssh_checked_at=now,
+                        os_info=res.get("os_info", ""),
+                        dds_ip=t.get("dds_ip", ""),
+                        dds_iface=t.get("dds_iface", "eth0"),
+                        arch=res.get("arch", t["arch"]),
+                        cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
+                        ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
+                        disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                        disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
+                    )
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
             if self.path == "/api/v1/targets":
                 self._send_json(200, registry.list_targets())
                 return
@@ -125,17 +203,29 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 )
                 return
 
+            if self.path == "/api/v1/ssh/pubkey":
+                self._send_json(200, {"public_key": get_public_key()})
+                return
+
             if self.path == "/targets" or self.path.startswith("/targets?"):
+                try:
+                    pk = get_public_key()
+                except Exception:
+                    pk = ""
                 self._send_html(
                     200,
                     render_targets_page(
                         targets=registry.list_targets(),
                         environments=registry.list_environments(),
+                        orchestrator_pubkey=pk,
                     ),
                 )
                 return
 
             if self.path == "/runs" or self.path.startswith("/runs?"):
+                q = parse_qs(urlparse(self.path).query)
+                clone_id = (q.get("clone") or [""])[0].strip()
+                clone_run = registry.get_test_run(clone_id) if clone_id else None
                 self._send_html(
                     200,
                     render_runs_page(
@@ -144,6 +234,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         projects=registry.list_projects(),
                         users=registry.list_users(),
                         environments=registry.list_environments(),
+                        clone_run=clone_run,
                     ),
                 )
                 return
@@ -391,12 +482,138 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 )
                 return
 
+            if self.path.startswith("/ui/targets/") and self.path.endswith("/bootstrap"):
+                tid = self.path[len("/ui/targets/") : -len("/bootstrap")].strip("/")
+                form = parse_qs(raw)
+                pw = (form.get("password") or [""])[0]
+                t = registry.get_target(tid)
+                msg = ""
+                if not t:
+                    msg = f"Uzel '{tid}' nenalezen."
+                else:
+                    try:
+                        res = bootstrap_target_ssh(
+                            mgmt_ip=t["mgmt_ip"],
+                            password=pw,
+                            ssh_user=t.get("ssh_user", "root"),
+                            ssh_port=int(t.get("ssh_port", 22) or 22),
+                        )
+                        now = datetime.now(timezone.utc).isoformat()
+                        if res.get("ok"):
+                            registry.upsert_target(
+                                target_id=tid,
+                                mgmt_ip=t["mgmt_ip"],
+                                site_profile=t["site_profile"],
+                                target_type=res.get("target_type", t["target_type"]),
+                                ssh_user=t.get("ssh_user", "root"),
+                                ssh_port=int(t.get("ssh_port", 22) or 22),
+                                ssh_status="READY",
+                                ssh_checked_at=now,
+                                os_info=res.get("os_info", ""),
+                                dds_ip=t.get("dds_ip", ""),
+                                dds_iface=t.get("dds_iface", "eth0"),
+                                arch=res.get("arch", t["arch"]),
+                                cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
+                                ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
+                                disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                                disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
+                            )
+                            msg = f"✅ SSH klíč nahrán na '{tid}' ({t['mgmt_ip']}), detekován typ={res.get('target_type')}, RAM={res.get('ram_total_mb')} MB."
+                        else:
+                            registry.upsert_target(
+                                target_id=tid,
+                                mgmt_ip=t["mgmt_ip"],
+                                site_profile=t["site_profile"],
+                                target_type=t["target_type"],
+                                ssh_user=t.get("ssh_user", "root"),
+                                ssh_port=int(t.get("ssh_port", 22) or 22),
+                                ssh_status=res.get("ssh_status", "ERROR"),
+                                ssh_checked_at=now,
+                            )
+                            msg = f"❌ Nahrání SSH klíče na '{tid}' selhalo: {res.get('error', '')}"
+                    except Exception as exc:
+                        msg = f"❌ Chyba SSH bootstrapu: {exc}"
+                try:
+                    pk = get_public_key()
+                except Exception:
+                    pk = ""
+                self._send_html(
+                    200,
+                    render_targets_page(
+                        targets=registry.list_targets(),
+                        environments=registry.list_environments(),
+                        orchestrator_pubkey=pk,
+                        message=msg,
+                    ),
+                )
+                return
+
+            if self.path.startswith("/ui/targets/") and self.path.endswith("/probe"):
+                tid = self.path[len("/ui/targets/") : -len("/probe")].strip("/")
+                t = registry.get_target(tid)
+                msg = ""
+                if not t:
+                    msg = f"Uzel '{tid}' nenalezen."
+                else:
+                    res = probe_target_ssh(
+                        mgmt_ip=t["mgmt_ip"],
+                        ssh_user=t.get("ssh_user", "root"),
+                        ssh_port=int(t.get("ssh_port", 22) or 22),
+                    )
+                    now = datetime.now(timezone.utc).isoformat()
+                    if res.get("ok"):
+                        registry.upsert_target(
+                            target_id=tid,
+                            mgmt_ip=t["mgmt_ip"],
+                            site_profile=t["site_profile"],
+                            target_type=res.get("target_type", t["target_type"]),
+                            ssh_user=t.get("ssh_user", "root"),
+                            ssh_port=int(t.get("ssh_port", 22) or 22),
+                            ssh_status="READY",
+                            ssh_checked_at=now,
+                            os_info=res.get("os_info", ""),
+                            dds_ip=t.get("dds_ip", ""),
+                            dds_iface=t.get("dds_iface", "eth0"),
+                            arch=res.get("arch", t["arch"]),
+                            cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
+                            ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
+                            disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                            disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
+                        )
+                        msg = f"✅ SSH OK na '{tid}': {res.get('os_info')} ({res.get('cpu_cores')} vCPU, {res.get('ram_total_mb')} MB RAM, {res.get('disk_free_gb')} GB free)."
+                    else:
+                        registry.upsert_target(
+                            target_id=tid,
+                            mgmt_ip=t["mgmt_ip"],
+                            site_profile=t["site_profile"],
+                            target_type=t["target_type"],
+                            ssh_user=t.get("ssh_user", "root"),
+                            ssh_port=int(t.get("ssh_port", 22) or 22),
+                            ssh_status="ERROR",
+                            ssh_checked_at=now,
+                        )
+                        msg = f"❌ SSH spojení na '{tid}' selhalo: {res.get('error', '')}"
+                try:
+                    pk = get_public_key()
+                except Exception:
+                    pk = ""
+                self._send_html(
+                    200,
+                    render_targets_page(
+                        targets=registry.list_targets(),
+                        environments=registry.list_environments(),
+                        orchestrator_pubkey=pk,
+                        message=msg,
+                    ),
+                )
+                return
+
             if self.path == "/ui/targets":
                 form = parse_qs(raw)
                 tid = (form.get("target_id") or [""])[0].strip()
                 mgmt_ip = (form.get("mgmt_ip") or [""])[0].strip()
                 if not tid or not mgmt_ip:
-                    self._send_html(400, render_targets_page(registry.list_targets(), "Chybí ID uzlu nebo IP adresa."))
+                    self._send_html(400, render_targets_page(registry.list_targets(), registry.list_environments(), message="Chybí ID uzlu nebo IP adresa."))
                     return
                 registry.upsert_target(
                     target_id=tid,
@@ -404,6 +621,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     site_profile=(form.get("site_profile") or ["home"])[0],
                     target_type=(form.get("target_type") or ["proxmox_lxc_host"])[0],
                     ssh_user=(form.get("ssh_user") or ["root"])[0].strip() or "root",
+                    ssh_port=int((form.get("ssh_port") or ["22"])[0] or 22),
                     dds_ip=(form.get("dds_ip") or [""])[0].strip(),
                     dds_iface=(form.get("dds_iface") or ["eth0"])[0].strip() or "eth0",
                     arch=(form.get("arch") or ["amd64"])[0],
@@ -411,11 +629,16 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     ram_total_mb=int((form.get("ram_total_mb") or ["8192"])[0]),
                     disk_free_gb=float((form.get("disk_free_gb") or ["100"])[0]),
                 )
+                try:
+                    pk = get_public_key()
+                except Exception:
+                    pk = ""
                 self._send_html(
                     200,
                     render_targets_page(
                         targets=registry.list_targets(),
                         environments=registry.list_environments(),
+                        orchestrator_pubkey=pk,
                         message=f"Uzel '{tid}' uložen.",
                     ),
                 )
@@ -446,6 +669,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     if tid:
                         role_assignments.append({"role": role, "target_id": tid})
                 try:
+                    policy = (form.get("teardown_policy") or ["destroy_nodes"])[0]
                     rec = orch.submit_run(
                         project_id=(form.get("project_id") or ["5gtestbed"])[0],
                         title=(form.get("title") or ["DDS Compliance Run"])[0].strip(),
@@ -457,7 +681,11 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         network_5g_profile=(form.get("network_5g_profile") or ["5QI 82 URLLC"])[0],
                         pcap_mode=(form.get("pcap_mode") or ["headers_only"])[0],
                         lightweight_ram=bool(form.get("lightweight_ram")),
-                        cleanup_after=bool(form.get("cleanup_after")),
+                        cleanup_after=(policy == "destroy_nodes"),
+                        teardown_policy=policy,
+                        repo_url=(form.get("repo_url") or [""])[0].strip(),
+                        repo_ref=(form.get("repo_ref") or [""])[0].strip(),
+                        parent_run_id=(form.get("parent_run_id") or [""])[0].strip(),
                         qos_expected={
                             "reliability": (form.get("qos_reliability") or ["RELIABLE"])[0],
                             "durability": (form.get("qos_durability") or ["TRANSIENT_LOCAL"])[0],
@@ -502,6 +730,78 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 self._send_json(201, rec)
                 return
 
+            if self.path.startswith("/api/v1/targets/") and self.path.endswith("/bootstrap"):
+                tid = self.path[len("/api/v1/targets/") : -len("/bootstrap")].strip("/")
+                t = registry.get_target(tid)
+                if not t:
+                    self._send_json(404, {"error": "Target not found"})
+                    return
+                try:
+                    res = bootstrap_target_ssh(
+                        mgmt_ip=t["mgmt_ip"],
+                        password=str(data.get("password", "")),
+                        ssh_user=t.get("ssh_user", "root"),
+                        ssh_port=int(t.get("ssh_port", 22) or 22),
+                    )
+                    now = datetime.now(timezone.utc).isoformat()
+                    if res.get("ok"):
+                        registry.upsert_target(
+                            target_id=tid,
+                            mgmt_ip=t["mgmt_ip"],
+                            site_profile=t["site_profile"],
+                            target_type=res.get("target_type", t["target_type"]),
+                            ssh_user=t.get("ssh_user", "root"),
+                            ssh_port=int(t.get("ssh_port", 22) or 22),
+                            ssh_status="READY",
+                            ssh_checked_at=now,
+                            os_info=res.get("os_info", ""),
+                            dds_ip=t.get("dds_ip", ""),
+                            dds_iface=t.get("dds_iface", "eth0"),
+                            arch=res.get("arch", t["arch"]),
+                            cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
+                            ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
+                            disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                            disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
+                        )
+                    self._send_json(200 if res.get("ok") else 400, res)
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if self.path.startswith("/api/v1/targets/") and self.path.endswith("/probe"):
+                tid = self.path[len("/api/v1/targets/") : -len("/probe")].strip("/")
+                t = registry.get_target(tid)
+                if not t:
+                    self._send_json(404, {"error": "Target not found"})
+                    return
+                res = probe_target_ssh(
+                    mgmt_ip=t["mgmt_ip"],
+                    ssh_user=t.get("ssh_user", "root"),
+                    ssh_port=int(t.get("ssh_port", 22) or 22),
+                )
+                now = datetime.now(timezone.utc).isoformat()
+                if res.get("ok"):
+                    registry.upsert_target(
+                        target_id=tid,
+                        mgmt_ip=t["mgmt_ip"],
+                        site_profile=t["site_profile"],
+                        target_type=res.get("target_type", t["target_type"]),
+                        ssh_user=t.get("ssh_user", "root"),
+                        ssh_port=int(t.get("ssh_port", 22) or 22),
+                        ssh_status="READY",
+                        ssh_checked_at=now,
+                        os_info=res.get("os_info", ""),
+                        dds_ip=t.get("dds_ip", ""),
+                        dds_iface=t.get("dds_iface", "eth0"),
+                        arch=res.get("arch", t["arch"]),
+                        cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
+                        ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
+                        disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                        disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
+                    )
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
             if self.path == "/api/v1/targets":
                 if not data.get("target_id") or not data.get("mgmt_ip"):
                     self._send_json(400, {"error": "Missing target_id or mgmt_ip"})
@@ -542,6 +842,22 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 self._send_json(200 if ok else 404, {"stopped": ok, "run_id": rid})
                 return
 
+            if self.path.startswith("/api/v1/runs/") and self.path.endswith("/clone"):
+                rid = self.path[len("/api/v1/runs/") : -len("/clone")].strip("/")
+                try:
+                    rec = orch.clone_run(
+                        source_run_id=rid,
+                        new_title=str(data.get("title", "")).strip(),
+                        operator_username=data.get("operator_username"),
+                        async_exec=bool(data.get("async_exec", True)),
+                    )
+                    self._send_json(201, rec)
+                except KeyError as exc:
+                    self._send_json(404, {"error": str(exc)})
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                return
+
             if self.path == "/api/v1/runs":
                 if not data.get("project_id") or not data.get("title"):
                     self._send_json(400, {"error": "Missing project_id or title"})
@@ -560,6 +876,11 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         pcap_mode=data.get("pcap_mode", "headers_only"),
                         lightweight_ram=bool(data.get("lightweight_ram", False)),
                         cleanup_after=bool(data.get("cleanup_after", True)),
+                        teardown_policy=str(data.get("teardown_policy", "")),
+                        repo_url=str(data.get("repo_url", "")),
+                        repo_ref=str(data.get("repo_ref", "")),
+                        parent_run_id=str(data.get("parent_run_id", "")),
+                        project_params=data.get("project_params"),
                         description=data.get("description", ""),
                         repos=data.get("repos"),
                         qos_expected=data.get("qos_expected"),
@@ -611,6 +932,8 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     ip=data.get("ip", ""),
                     jupyter_url=data.get("jupyter_url", ""),
                     repo_url=data.get("repo_url", ""),
+                    repo_ref=data.get("repo_ref", ""),
+                    contract=data.get("contract"),
                     metadata=data.get("metadata"),
                 )
                 self._send_json(201, rec)

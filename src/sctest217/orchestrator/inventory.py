@@ -78,6 +78,7 @@ def resolve_topology(
                 "ct_id": ct_id,
                 "dds_iface": dds_iface,
                 "ssh_user": target.get("ssh_user", "root"),
+                "ssh_port": int(target.get("ssh_port", 22) or 22),
                 "arch": target.get("arch", "amd64"),
                 "cpu_cores": target.get("cpu_cores", 0),
                 "ram_mb": item.get("ram_mb") or target.get("ram_total_mb", 0),
@@ -90,15 +91,18 @@ def resolve_topology(
 def render_dynamic_inventory(
     resolved_topology: List[Dict[str, Any]],
     slot_id: int = 0,
+    ssh_private_key_path: str = "",
+    use_proxy_jump: bool = False,
 ) -> str:
-    """Vygeneruje obsah Ansible inventory.ini pro daný běh."""
+    """Vygeneruje obsah Ansible inventory.ini pro daný běh (včetně [proxmox_hosts] a ProxyJump)."""
     subnet_prefix = f"192.168.{20 + int(slot_id)}"
     bridge_name = f"vmbr{20 + int(slot_id)}"
     gateway_ip = f"{subnet_prefix}.1"
 
+    key_arg = f" -i {ssh_private_key_path}" if ssh_private_key_path else ""
     lines = [
         "[all:vars]",
-        "ansible_ssh_common_args='-o StrictHostKeyChecking=no -o ForwardAgent=yes'",
+        f"ansible_ssh_common_args='-o StrictHostKeyChecking=no -o ForwardAgent=yes{key_arg}'",
         "ansible_python_interpreter=/usr/bin/python3",
         f"slot_id={int(slot_id)}",
         f"bridge_name={bridge_name}",
@@ -106,6 +110,20 @@ def render_dynamic_inventory(
         f"gateway_ip={gateway_ip}",
         "",
     ]
+
+    # Skupina [proxmox_hosts] pro vzdálené spouštění provision/deploy/teardown z SCTEST217
+    pve_hosts: Dict[str, Dict[str, Any]] = {}
+    for node in resolved_topology:
+        if node.get("is_lxc") and node.get("mgmt_ip"):
+            pve_hosts[node["target_id"]] = node
+    if pve_hosts:
+        lines.append("[proxmox_hosts]")
+        for tid, pve in pve_hosts.items():
+            lines.append(
+                f"{tid} ansible_host={pve['mgmt_ip']} ansible_user={pve.get('ssh_user', 'root')} "
+                f"ansible_port={int(pve.get('ssh_port', 22) or 22)}"
+            )
+        lines.append("")
 
     grouped: Dict[str, List[Dict[str, Any]]] = {}
     for node in resolved_topology:
@@ -118,6 +136,7 @@ def render_dynamic_inventory(
                 f"{n['hostname']}",
                 f"ansible_host={n['ansible_host']}",
                 f"ansible_user={n['ssh_user']}",
+                f"ansible_port={int(n.get('ssh_port', 22) or 22)}",
                 f"node_ip={n['node_ip']}",
                 f"dds_iface={n['dds_iface']}",
                 f"is_lxc={'true' if n['is_lxc'] else 'false'}",
@@ -125,6 +144,11 @@ def render_dynamic_inventory(
             ]
             if n["ct_id"] is not None:
                 parts.append(f"ct_id={n['ct_id']}")
+            if use_proxy_jump and n["is_lxc"] and n.get("mgmt_ip"):
+                p_user = n.get("ssh_user", "root")
+                p_port = int(n.get("ssh_port", 22) or 22)
+                pj = f"-o ProxyCommand=\"ssh -o StrictHostKeyChecking=no{key_arg} -p {p_port} -W %h:%p {p_user}@{n['mgmt_ip']}\""
+                parts.append(f"ansible_ssh_common_args='-o StrictHostKeyChecking=no{key_arg} {pj}'")
             lines.append(" ".join(parts))
         lines.append("")
 

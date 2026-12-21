@@ -127,7 +127,7 @@ def test_dynamic_inventory_mixed_lxc_and_rpi(tmp_path: Path) -> None:
     assert "subnet_prefix=192.168.22" in inv
     assert "dds-node-s2 ansible_host=192.168.22.11" in inv
     assert "ct_id=221" in inv
-    assert "rpi5-cam-01 ansible_host=192.168.0.150 ansible_user=pi node_ip=192.168.20.51 dds_iface=end0 is_lxc=false target_arch=arm64" in inv
+    assert "rpi5-cam-01 ansible_host=192.168.0.150 ansible_user=pi ansible_port=22 node_ip=192.168.20.51 dds_iface=end0 is_lxc=false target_arch=arm64" in inv
 
 
 def test_orchestrator_dry_run_end_to_end(tmp_path: Path) -> None:
@@ -281,6 +281,96 @@ def test_core_server_orchestrator_http_endpoints(tmp_path: Path) -> None:
         with urllib.request.urlopen(f"{base}/runs") as resp:
             assert resp.status == 200
             assert "Orchestrátor" in resp.read().decode("utf-8")
+
+        # 5. Spuštění a klonování (opakování) běhu s novým názvem
+        run_req = urllib.request.Request(
+            f"{base}/api/v1/runs",
+            data=json.dumps(
+                {
+                    "project_id": "5gtestbed",
+                    "title": "Run Alpha",
+                    "operator_username": "mrichter",
+                    "site_profile": "school",
+                    "duration_planned_s": 60,
+                    "teardown_policy": "destroy_nodes",
+                    "kadi_free_disk_gb": 100.0,
+                    "role_assignments": [{"role": "dds_nodes", "target_id": "pve-school-r430"}],
+                    "async_exec": False,
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(run_req) as resp:
+            assert resp.status == 201
+            r1 = json.loads(resp.read().decode("utf-8"))
+            assert r1["teardown_policy"] == "destroy_nodes"
+            assert r1["state"] == "COMPLETED"
+
+        clone_req = urllib.request.Request(
+            f"{base}/api/v1/runs/{r1['run_id']}/clone",
+            data=json.dumps({"title": "Run Beta (clone)", "async_exec": False}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(clone_req) as resp:
+            assert resp.status == 201
+            r2 = json.loads(resp.read().decode("utf-8"))
+            assert r2["title"] == "Run Beta (clone)"
+            assert r2["parent_run_id"] == r1["run_id"]
+            assert r2["site_profile"] == r1["site_profile"]
+            assert r2["teardown_policy"] == r1["teardown_policy"]
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_parse_testbed_manifest_and_proxyjump_inventory(tmp_path: Path) -> None:
+    from sctest217.orchestrator.project_contract import parse_testbed_manifest
+
+    manifest_file = tmp_path / "testbed.yml"
+    manifest_file.write_text(
+        """
+project_id: "sample_tb"
+title: "Sample Testbed"
+entry_playbooks:
+  provision: "ansible/provision.yml"
+  deploy: "ansible/deploy.yml"
+  run_test: "ansible/run_test.yml"
+  collect: "ansible/collect.yml"
+  teardown: "ansible/teardown.yml"
+roles:
+  - id: "dds_nodes"
+    ram_mb: 512
+""",
+        encoding="utf-8",
+    )
+    contract = parse_testbed_manifest(manifest_file)
+    assert contract["project_id"] == "sample_tb"
+    assert contract["entry_playbooks"]["teardown"] == "ansible/teardown.yml"
+
+    inv = render_dynamic_inventory(
+        [
+            {
+                "role": "dds_nodes",
+                "hostname": "dds-node",
+                "target_id": "pve-1",
+                "is_lxc": True,
+                "mgmt_ip": "192.168.0.233",
+                "ansible_host": "192.168.20.11",
+                "node_ip": "192.168.20.11",
+                "ct_id": 201,
+                "dds_iface": "eth0",
+                "ssh_user": "root",
+                "ssh_port": 22,
+                "arch": "amd64",
+            }
+        ],
+        slot_id=0,
+        ssh_private_key_path="/root/.ssh/id_ed25519",
+        use_proxy_jump=True,
+    )
+    assert "[proxmox_hosts]" in inv
+    assert "pve-1 ansible_host=192.168.0.233" in inv
+    assert "ProxyCommand=" in inv
+

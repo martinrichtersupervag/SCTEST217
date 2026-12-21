@@ -40,6 +40,8 @@ class ProjectRegistry:
                     ip TEXT DEFAULT '',
                     jupyter_url TEXT DEFAULT '',
                     repo_url TEXT DEFAULT '',
+                    repo_ref TEXT DEFAULT '',
+                    contract_json TEXT DEFAULT '{}',
                     metadata_json TEXT DEFAULT '{}',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
@@ -90,6 +92,10 @@ class ProjectRegistry:
                     target_type TEXT NOT NULL DEFAULT 'proxmox_lxc_host',
                     mgmt_ip TEXT NOT NULL,
                     ssh_user TEXT DEFAULT 'root',
+                    ssh_port INTEGER DEFAULT 22,
+                    ssh_status TEXT DEFAULT 'UNCONFIGURED',
+                    ssh_checked_at TEXT DEFAULT '',
+                    os_info TEXT DEFAULT '',
                     dds_ip TEXT DEFAULT '',
                     dds_iface TEXT DEFAULT 'eth0',
                     arch TEXT DEFAULT 'amd64',
@@ -121,6 +127,11 @@ class ProjectRegistry:
                     network_5g_profile TEXT DEFAULT '5QI 82 URLLC',
                     pcap_mode TEXT DEFAULT 'headers_only',
                     cleanup_after INTEGER DEFAULT 1,
+                    teardown_policy TEXT DEFAULT 'destroy_nodes',
+                    repo_url TEXT DEFAULT '',
+                    repo_ref TEXT DEFAULT '',
+                    parent_run_id TEXT DEFAULT '',
+                    project_params_json TEXT DEFAULT '{}',
                     topology_json TEXT DEFAULT '[]',
                     repos_json TEXT DEFAULT '[]',
                     qos_expected_json TEXT DEFAULT '{}',
@@ -136,6 +147,26 @@ class ProjectRegistry:
                 );
                 """
             )
+            # Zpetne kompatibilni migrace pro existujici SQLite databaze
+            migrations = [
+                ("projects", "repo_ref", "TEXT DEFAULT ''"),
+                ("projects", "contract_json", "TEXT DEFAULT '{}'"),
+                ("compute_targets", "ssh_port", "INTEGER DEFAULT 22"),
+                ("compute_targets", "ssh_status", "TEXT DEFAULT 'UNCONFIGURED'"),
+                ("compute_targets", "ssh_checked_at", "TEXT DEFAULT ''"),
+                ("compute_targets", "os_info", "TEXT DEFAULT ''"),
+                ("test_runs", "teardown_policy", "TEXT DEFAULT 'destroy_nodes'"),
+                ("test_runs", "repo_url", "TEXT DEFAULT ''"),
+                ("test_runs", "repo_ref", "TEXT DEFAULT ''"),
+                ("test_runs", "parent_run_id", "TEXT DEFAULT ''"),
+                ("test_runs", "project_params_json", "TEXT DEFAULT '{}'"),
+            ]
+            for table, col, ddl in migrations:
+                existing = {
+                    r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()
+                }
+                if col not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
     def upsert_project(
         self,
@@ -148,18 +179,22 @@ class ProjectRegistry:
         ip: str = "",
         jupyter_url: str = "",
         repo_url: str = "",
+        repo_ref: str = "",
+        contract: Optional[Dict[str, Any]] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
         root_col = root_collection or f"proj-{project_id.lower()}"
         meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+        contract_json = json.dumps(contract or {}, ensure_ascii=False)
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO projects (
                     project_id, title, description, profile, root_collection,
-                    ctid, ip, jupyter_url, repo_url, metadata_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ctid, ip, jupyter_url, repo_url, repo_ref, contract_json,
+                    metadata_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(project_id) DO UPDATE SET
                     title=excluded.title,
                     description=excluded.description,
@@ -169,6 +204,8 @@ class ProjectRegistry:
                     ip=CASE WHEN excluded.ip != '' THEN excluded.ip ELSE projects.ip END,
                     jupyter_url=CASE WHEN excluded.jupyter_url != '' THEN excluded.jupyter_url ELSE projects.jupyter_url END,
                     repo_url=CASE WHEN excluded.repo_url != '' THEN excluded.repo_url ELSE projects.repo_url END,
+                    repo_ref=CASE WHEN excluded.repo_ref != '' THEN excluded.repo_ref ELSE projects.repo_ref END,
+                    contract_json=CASE WHEN excluded.contract_json != '{}' THEN excluded.contract_json ELSE projects.contract_json END,
                     metadata_json=excluded.metadata_json,
                     updated_at=excluded.updated_at
                 """,
@@ -182,6 +219,8 @@ class ProjectRegistry:
                     ip,
                     jupyter_url,
                     repo_url,
+                    repo_ref,
+                    contract_json,
                     meta_json,
                     now,
                     now,
@@ -198,6 +237,7 @@ class ProjectRegistry:
             return None
         d = dict(row)
         d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
+        d["contract"] = json.loads(d.pop("contract_json") or "{}")
         return d
 
     def list_projects(self) -> List[Dict[str, Any]]:
@@ -207,6 +247,7 @@ class ProjectRegistry:
         for row in rows:
             d = dict(row)
             d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
+            d["contract"] = json.loads(d.pop("contract_json") or "{}")
             out.append(d)
         return out
 
@@ -373,6 +414,10 @@ class ProjectRegistry:
         site_profile: str = "home",
         target_type: str = "proxmox_lxc_host",
         ssh_user: str = "root",
+        ssh_port: int = 22,
+        ssh_status: str = "UNCONFIGURED",
+        ssh_checked_at: str = "",
+        os_info: str = "",
         dds_ip: str = "",
         dds_iface: str = "eth0",
         arch: str = "amd64",
@@ -391,15 +436,20 @@ class ProjectRegistry:
                 """
                 INSERT INTO compute_targets (
                     target_id, site_profile, target_type, mgmt_ip, ssh_user,
+                    ssh_port, ssh_status, ssh_checked_at, os_info,
                     dds_ip, dds_iface, arch, cpu_cores, ram_total_mb,
                     disk_total_gb, disk_free_gb, capabilities_json, notes,
                     is_active, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(target_id) DO UPDATE SET
                     site_profile=excluded.site_profile,
                     target_type=excluded.target_type,
                     mgmt_ip=excluded.mgmt_ip,
                     ssh_user=excluded.ssh_user,
+                    ssh_port=excluded.ssh_port,
+                    ssh_status=CASE WHEN excluded.ssh_status != 'UNCONFIGURED' THEN excluded.ssh_status ELSE compute_targets.ssh_status END,
+                    ssh_checked_at=CASE WHEN excluded.ssh_checked_at != '' THEN excluded.ssh_checked_at ELSE compute_targets.ssh_checked_at END,
+                    os_info=CASE WHEN excluded.os_info != '' THEN excluded.os_info ELSE compute_targets.os_info END,
                     dds_ip=excluded.dds_ip,
                     dds_iface=excluded.dds_iface,
                     arch=excluded.arch,
@@ -418,6 +468,10 @@ class ProjectRegistry:
                     target_type,
                     mgmt_ip,
                     ssh_user,
+                    int(ssh_port),
+                    ssh_status,
+                    ssh_checked_at,
+                    os_info,
                     dds_ip,
                     dds_iface,
                     arch,
@@ -472,16 +526,32 @@ class ProjectRegistry:
 
     # --- Test Runs & Slot Allocation ---
 
-    def allocate_free_slot(self, site_profile: str = "home", max_slots: int = 9) -> int:
-        """Najde první volný slot (0..max_slots-1), který není používán aktivním testem."""
+    def list_active_runs(self) -> List[Dict[str, Any]]:
         active_states = ("QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP")
         placeholders = ",".join("?" for _ in active_states)
         with self._connect() as conn:
             rows = conn.execute(
-                f"SELECT slot_id FROM test_runs WHERE site_profile = ? AND state IN ({placeholders})",
-                (site_profile, *active_states),
+                f"SELECT * FROM test_runs WHERE state IN ({placeholders}) ORDER BY created_at DESC",
+                active_states,
             ).fetchall()
-        used = {int(r["slot_id"]) for r in rows}
+        return [self._hydrate_run(r) for r in rows]
+
+    def allocate_free_slot(
+        self,
+        site_profile: str = "home",
+        max_slots: int = 9,
+        target_ids: Optional[List[str]] = None,
+    ) -> int:
+        """Najde první volný slot (0..max_slots-1), který není používán aktivním testem na daném hostiteli."""
+        active_runs = self.list_active_runs()
+        used: set[int] = set()
+        target_set = set(target_ids or [])
+        for r in active_runs:
+            run_targets = {str(n.get("target_id", "")) for n in r.get("topology", [])}
+            if target_set and (run_targets & target_set):
+                used.add(int(r["slot_id"]))
+            elif not target_set and r.get("site_profile") == site_profile:
+                used.add(int(r["slot_id"]))
         for slot in range(max_slots):
             if slot not in used:
                 return slot
@@ -501,6 +571,11 @@ class ProjectRegistry:
         network_5g_profile: str = "5QI 82 URLLC",
         pcap_mode: str = "headers_only",
         cleanup_after: bool = True,
+        teardown_policy: str = "destroy_nodes",
+        repo_url: str = "",
+        repo_ref: str = "",
+        parent_run_id: str = "",
+        project_params: Optional[Dict[str, Any]] = None,
         description: str = "",
         topology: Optional[List[Dict[str, Any]]] = None,
         repos: Optional[List[Dict[str, Any]]] = None,
@@ -516,9 +591,10 @@ class ProjectRegistry:
                     run_id, project_id, title, description, operator_username,
                     site_profile, slot_id, bridge_name, state, duration_planned_s,
                     dds_vendor, dds_domain_id, network_5g_profile, pcap_mode,
-                    cleanup_after, topology_json, repos_json, qos_expected_json,
-                    preflight_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    cleanup_after, teardown_policy, repo_url, repo_ref,
+                    parent_run_id, project_params_json, topology_json, repos_json,
+                    qos_expected_json, preflight_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id,
@@ -535,6 +611,11 @@ class ProjectRegistry:
                     network_5g_profile,
                     pcap_mode,
                     int(cleanup_after),
+                    teardown_policy,
+                    repo_url,
+                    repo_ref,
+                    parent_run_id,
+                    json.dumps(project_params or {}, ensure_ascii=False),
                     json.dumps(topology or [], ensure_ascii=False),
                     json.dumps(repos or [], ensure_ascii=False),
                     json.dumps(qos_expected or {}, ensure_ascii=False),
@@ -570,6 +651,7 @@ class ProjectRegistry:
     def _hydrate_run(self, row: sqlite3.Row) -> Dict[str, Any]:
         d = dict(row)
         d["cleanup_after"] = bool(d["cleanup_after"])
+        d["project_params"] = json.loads(d.pop("project_params_json", "{}") or "{}")
         d["topology"] = json.loads(d.pop("topology_json") or "[]")
         d["repos"] = json.loads(d.pop("repos_json") or "[]")
         d["qos_expected"] = json.loads(d.pop("qos_expected_json") or "{}")

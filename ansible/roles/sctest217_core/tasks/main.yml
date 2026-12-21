@@ -9,11 +9,11 @@
   delegate_to: "{{ proxmox_host_alias | default('pve_hermes') }}"
   changed_when: false
 
-- name: "Instalace SSH klienta pro orchestrátor (ssh/scp na cílové uzly)"
+- name: "Instalace nástrojů orchestrátoru (Ansible, sshpass, SSH klient, git, rsync)"
   ansible.builtin.apt:
-    name: [openssh-client]
+    name: [openssh-client, sshpass, ansible, git, rsync]
     state: present
-    update_cache: false
+    update_cache: true
 
 - name: "Vytvoření adresářů pro SCTEST217 Core"
   ansible.builtin.file:
@@ -24,6 +24,7 @@
     - "{{ sctest217_src_dir }}"
     - "{{ sctest217_data_dir }}"
     - "{{ sctest217_data_dir }}/runs"
+    - "{{ sctest217_data_dir }}/ssh"
     - "{{ sctest217_logs_dir }}"
 
 - name: "Synchronizace zdrojového kódu SCTEST217 na sctest217-core"
@@ -57,6 +58,7 @@
     Environment="SCTEST217_ZENODO_TOKEN={{ vault_zenodo_sandbox_token }}"
     Environment="SCTEST217_STATE_DB={{ sctest217_data_dir }}/sctest217_registry.sqlite3"
     Environment="SCTEST217_RUNS_DIR={{ sctest217_data_dir }}/runs"
+    Environment="SCTEST217_SSH_DIR=/root/.ssh"
     ExecStart={{ sctest217_base_dir }}/.venv/bin/python -m sctest217.core_server.app
     Restart=always
     RestartSec=3
