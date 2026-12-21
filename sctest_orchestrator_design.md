@@ -24,25 +24,25 @@ Namísto pevně zakódovaných lokalit a IP plánů spravuje `SCTEST217` konfigu
 `SCTEST217` tvoří permanentní řídicí a datovou vrstvu (nevyžaduje Proxmox cluster) a cílové stroje řídí přes **SSH + Ansible**. Zničení nebo přestavba libovolného testbedu se uložených měření v Kadi4Mat nikdy nedotkne.
 
 ```mermaid
-flowchart LR
-    subgraph Core["Permanentní jádro (SCTEST217)"]
-        UI["Web UI & Orchestrátor (:8501)\n• /config (Prostředí & síťové zapojení)\n• /targets (Registr výpočetních uzlů)\n• /runs (Preflight, spouštění, compliance)"]
-        RDM["Kadi4Mat & Zenodo Sandbox\n• 01-bronze (surová data)\n• 02-silver (compliance reporty)\n• 03-gold (RO-Crate + DOI)"]
-        ANA["Analytické prostředí\n• JupyterLab + sctest217 SDK"]
+flowchart TB
+    subgraph Core["Permanentni jadro (SCTEST217)"]
+        UI["Web UI a Orchestrator (:8501) - /config, /targets, /runs"]
+        RDM["Kadi4Mat a Zenodo Sandbox (01-bronze, 02-silver, 03-gold)"]
+        ANA["Analyticke prostredi (JupyterLab + sctest217 SDK)"]
         UI <--> RDM
         ANA <--> RDM
     end
 
-    subgraph SUT["Efemérní / Heterogenní Testbed (libovolné prostředí)"]
-        VIRT["Virtualizované uzly\n(Proxmox LXC sloty / VM / kontejnery)"]
-        HW["Fyzické uzly & SBC\n(Server, Workstation, RPi, Banana Pi)"]
-        NET["Síťová vrstva\n(Ethernet / Wi-Fi / 5G / L2 / NAT)\n+ DDS_ISOLATION_GUARD (strict)"]
+    subgraph SUT["Efemerni / Heterogenni Testbed (libovolne prostredi)"]
+        VIRT["Virtualizovane uzly (Proxmox LXC sloty / VM / kontejnery)"]
+        HW["Fyzicke uzly a SBC (Server, Workstation, RPi, Banana Pi)"]
+        NET["Sitova vrstva (Ethernet / Wi-Fi / 5G / L2 / NAT + DDS_ISOLATION_GUARD)"]
         VIRT <--> NET
         HW <--> NET
     end
 
-    UI -->|"SSH / Ansible\n(preflight, deploy, měření)"| SUT
-    SUT -.->|"Out-of-Band Pull\n(surová data, PCAP, metriky)"| UI
+    UI -->|"SSH / Ansible (preflight, deploy, mereni)"| NET
+    NET -.->|"Out-of-Band Pull (surova data, PCAP, metriky)"| UI
 ```
 
 ### 2.1 Registr výpočetních cílů (`compute_targets`)
