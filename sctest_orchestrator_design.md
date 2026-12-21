@@ -34,11 +34,12 @@ flowchart TB
     end
 
     subgraph SUT["Efemerni / Heterogenni Testbed (libovolne prostredi)"]
-        VIRT["Virtualizovane uzly (Proxmox LXC sloty / VM / kontejnery)"]
-        HW["Fyzicke uzly a SBC (Server, Workstation, RPi, Banana Pi)"]
-        NET["Sitova vrstva (Ethernet / Wi-Fi / 5G / L2 / NAT + DDS_ISOLATION_GUARD)"]
-        VIRT <--> NET
-        HW <--> NET
+        NET["Router / Sitova vrstva (L2 / NAT + DDS_ISOLATION_GUARD)"]
+        NODES["Uzly testbedu (fyzicke i virtualizovane: Proxmox LXC / VM / Server / RPi / Banana Pi)"]
+        NET <-->|"Ethernet / VLAN"| NODES
+        NET <-->|"Wi-Fi"| NODES
+        NET <-->|"5G (simulovane / realne)"| NODES
+        NET <-->|"VPN / NAT tunel"| NODES
     end
 
     UI -->|"SSH / Ansible (preflight, deploy, mereni)"| NET
