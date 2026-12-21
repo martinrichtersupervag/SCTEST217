@@ -526,7 +526,7 @@ def render_runs_page(
         }});
       }} catch (e) {{}}
     }})();
-    {'setTimeout(() => {{ const ae = document.activeElement; if (!ae || (ae.tagName !== "INPUT" && ae.tagName !== "SELECT" && ae.tagName !== "TEXTAREA")) location.reload(); }}, 5000);' if has_active else ''}
+    {'setTimeout(() => {{ const ae = document.activeElement; if (!ae || (ae.tagName !== "INPUT" && ae.tagName !== "SELECT" && ae.tagName !== "TEXTAREA")) window.location.href = "/runs"; }}, 5000);' if has_active else ''}
     async function checkPreflight() {{
       const f = new FormData(document.getElementById('runForm'));
       const payload = {{

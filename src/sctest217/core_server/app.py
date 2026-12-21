@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from sctest217.config import settings
 from sctest217.core_server.orchestrator_ui import (
@@ -54,6 +54,13 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
             self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
+
+        def _send_redirect(self, location: str) -> None:
+            self.send_response(303)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
+            self.end_headers()
 
         def _send_html(self, code: int, page: str) -> None:
             body = page.encode("utf-8")
@@ -240,6 +247,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
             if self.path == "/runs" or self.path.startswith("/runs?"):
                 q = parse_qs(urlparse(self.path).query)
                 clone_id = (q.get("clone") or [""])[0].strip()
+                msg = (q.get("msg") or [""])[0].strip()
                 clone_run = registry.get_test_run(clone_id) if clone_id else None
                 self._send_html(
                     200,
@@ -250,6 +258,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         users=registry.list_users(),
                         environments=registry.list_environments(),
                         clone_run=clone_run,
+                        message=msg,
                     ),
                 )
                 return
@@ -663,17 +672,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 rid = self.path[len("/ui/runs/") : -len("/stop")].strip("/")
                 ok = orch.request_stop(rid)
                 msg = f"Odeslán požadavek STOP pro běh '{rid}'." if ok else f"Běh '{rid}' již neběží."
-                self._send_html(
-                    200,
-                    render_runs_page(
-                        runs=registry.list_test_runs(),
-                        targets=registry.list_targets(),
-                        projects=registry.list_projects(),
-                        users=registry.list_users(),
-                        environments=registry.list_environments(),
-                        message=msg,
-                    ),
-                )
+                self._send_redirect(f"/runs?msg={quote(msg)}")
                 return
 
             if self.path == "/ui/runs":
@@ -707,7 +706,8 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         },
                     )
                     msg = f"Běh '{rec['run_id']}' spuštěn (slot {rec['slot_id']}, {rec['bridge_name']})."
-                    code = 200
+                    self._send_redirect(f"/runs?msg={quote(msg)}")
+                    return
                 except Exception as exc:
                     msg = f"Nelze spustit test: {exc}"
                     code = 400
