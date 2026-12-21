@@ -246,6 +246,88 @@ def render_targets_page(
     </body></html>"""
 
 
+def render_run_log_page(
+    run: Dict[str, Any],
+    bundle_dir: Any = None,
+) -> str:
+    """Samostatná stránka pro prohlížení a porovnávání logů konkrétního běhu (/runs/<run_id>/log)."""
+    from pathlib import Path
+
+    rid = html.escape(run["run_id"])
+    active_states = {"QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
+    is_active = run["state"] in active_states
+
+    extra_sections = ""
+    if bundle_dir:
+        bpath = Path(bundle_dir)
+        if bpath.exists():
+            for fname in (
+                "compliance_report.json",
+                "isolation_audit.json",
+                "run_vars.json",
+                "ansible_provision.log",
+                "ansible_deploy.log",
+                "ansible_run_test.log",
+                "ansible_collect.log",
+                "ansible_teardown.log",
+                "ansible_teardown_on_fail.log",
+            ):
+                fp = bpath / fname
+                if fp.exists() and fp.is_file():
+                    content = fp.read_text(encoding="utf-8", errors="replace")
+                    if len(content) > 60000:
+                        content = content[:60000] + "\n... [zkráceno] ..."
+                    extra_sections += (
+                        f"<h3><code>{html.escape(fname)}</code></h3>"
+                        f"<pre style='background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;overflow-x:auto;font-size:0.8rem;white-space:pre-wrap;'>"
+                        f"{html.escape(content)}</pre>"
+                    )
+
+    refresh_controls = (
+        "<label style='flex-direction:row;align-items:center;gap:6px;font-weight:500;'>"
+        "<input type='checkbox' id='autoRef' checked onchange='toggleRefresh()'> Auto-refresh (5 s)</label>"
+        "<script>"
+        "let _rt = null;"
+        "function toggleRefresh(){if(document.getElementById('autoRef').checked){_rt=setTimeout(()=>location.reload(),5000);}else if(_rt){clearTimeout(_rt);_rt=null;}}"
+        "toggleRefresh();"
+        "</script>"
+        if is_active
+        else ""
+    )
+
+    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
+    <title>Log běhu {rid} – SCTEST217</title>
+    <style>{_BASE_STYLE}</style></head><body>
+    <h1>Log běhu: <code>{rid}</code></h1>
+    <div class="nav">
+      <a href="/runs">← Zpět na seznam běhů</a>
+      <a href="/runs?clone={rid}" style="background:#475569;">🔁 Zkopírovat / Opakovat</a>
+      <a href="/api/v1/runs/{rid}" target="_blank">JSON API</a>
+    </div>
+    <div class="card">
+      <p style="margin:0;">
+        <b>Název:</b> {html.escape(run['title'])} |
+        <b>Stav:</b> <span class='badge badge-{html.escape(run['state'])}'>{html.escape(run['state'])}</span> |
+        <b>Compliance:</b> <span class='badge badge-{html.escape(run.get('compliance_verdict') or 'QUEUED')}'>{html.escape(run.get('compliance_verdict') or '—')}</span><br>
+        <b>Projekt:</b> <code>{html.escape(run['project_id'])}</code> |
+        <b>Operátor:</b> {html.escape(run['operator_username'])} |
+        <b>Slot:</b> {run['slot_id']} (<code>{html.escape(run['bridge_name'])}</code>) |
+        <b>Délka:</b> {run['duration_planned_s']} s (skutečně: {run.get('duration_actual_s', 0)} s)<br>
+        <b>Úklid:</b> <code>{html.escape(run.get('teardown_policy', 'destroy_nodes'))}</code> |
+        <b>PCAP:</b> <code>{html.escape(run.get('pcap_mode', 'headers_only'))}</code> |
+        <b>5G profil:</b> {html.escape(run.get('network_5g_profile', ''))}
+      </p>
+      <div style="margin-top:0.6rem;display:flex;gap:14px;align-items:center;">
+        <button type="button" class="small secondary" onclick="location.reload()">↻ Obnovit nyní</button>
+        {refresh_controls}
+      </div>
+    </div>
+    <h2>Orchestrátor log</h2>
+    <pre style="background:#0f172a;color:#e2e8f0;padding:12px;border-radius:6px;overflow-x:auto;font-size:0.82rem;white-space:pre-wrap;">{html.escape(run.get('log_excerpt') or '—')}</pre>
+    {extra_sections}
+    </body></html>"""
+
+
 def render_runs_page(
     runs: List[Dict[str, Any]],
     targets: List[Dict[str, Any]],
@@ -288,7 +370,7 @@ def render_runs_page(
 
     active_states = {"QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
     has_active = any(r["state"] in active_states for r in runs)
-    auto_refresh = '<meta http-equiv="refresh" content="5">' if has_active else ""
+    auto_refresh = ""
 
     run_rows_list = []
     for r in runs:
@@ -303,11 +385,15 @@ def render_runs_page(
             f"<a href='/runs?clone={rid_esc}' style='display:inline-block;margin-top:5px;padding:3px 7px;"
             f"background:#475569;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🔁 Zkopírovat / Opakovat</a>"
         )
+        log_page_link = (
+            f"<a href='/runs/{rid_esc}/log' target='_blank' style='display:inline-block;margin-left:10px;font-size:0.8rem;color:#0284c7;text-decoration:none;'>↗ Otevřít log na nové stránce</a>"
+        )
         log_html = (
-            f"<details {'open' if r['state'] in active_states or r['state'] == 'FAILED' else ''}>"
-            f"<summary style='cursor:pointer;font-size:0.8rem;color:#2563eb;'>Log běhu</summary>"
+            f"<div style='margin-top:4px;'>"
+            f"<details data-run-id='{rid_esc}' {'open' if r['state'] in active_states else ''} ontoggle='saveDetailState(this)'>"
+            f"<summary style='cursor:pointer;font-size:0.8rem;color:#2563eb;display:inline;'>Log běhu</summary>{log_page_link}"
             f"<pre style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:5px;font-size:0.76rem;max-width:460px;overflow-x:auto;white-space:pre-wrap;'>{html.escape(r.get('log_excerpt') or '—')}</pre>"
-            f"</details>"
+            f"</details></div>"
         )
         parent_info = f"<br><small>Kopie z: <code>{html.escape(r['parent_run_id'])}</code></small>" if r.get("parent_run_id") else ""
         run_rows_list.append(
@@ -405,6 +491,25 @@ def render_runs_page(
     </table>
 
     <script>
+    function saveDetailState(el) {{
+      try {{
+        const key = 'sctest_open_logs';
+        const map = JSON.parse(localStorage.getItem(key) || '{{}}');
+        map[el.dataset.runId] = el.open;
+        localStorage.setItem(key, JSON.stringify(map));
+      }} catch (e) {{}}
+    }}
+    (function restoreLogs() {{
+      try {{
+        const map = JSON.parse(localStorage.getItem('sctest_open_logs') || '{{}}');
+        document.querySelectorAll('details[data-run-id]').forEach(el => {{
+          if (Object.prototype.hasOwnProperty.call(map, el.dataset.runId)) {{
+            el.open = Boolean(map[el.dataset.runId]);
+          }}
+        }});
+      }} catch (e) {{}}
+    }})();
+    {'setTimeout(() => {{ const ae = document.activeElement; if (!ae || (ae.tagName !== "INPUT" && ae.tagName !== "SELECT" && ae.tagName !== "TEXTAREA")) location.reload(); }}, 5000);' if has_active else ''}
     async function checkPreflight() {{
       const f = new FormData(document.getElementById('runForm'));
       const payload = {{

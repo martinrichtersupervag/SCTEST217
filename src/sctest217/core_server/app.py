@@ -16,7 +16,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from sctest217.config import settings
-from sctest217.core_server.orchestrator_ui import render_config_page, render_runs_page, render_targets_page
+from sctest217.core_server.orchestrator_ui import (
+    render_config_page,
+    render_run_log_page,
+    render_runs_page,
+    render_targets_page,
+)
 from sctest217.core_server.tutorials import (
     render_tutorial_detail,
     render_tutorials_index,
@@ -220,6 +225,16 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         orchestrator_pubkey=pk,
                     ),
                 )
+                return
+
+            if self.path.startswith("/runs/") and self.path.endswith("/log"):
+                rid = self.path[len("/runs/") : -len("/log")].strip("/")
+                run = registry.get_test_run(rid)
+                if not run:
+                    self._send_json(404, {"error": "Run not found"})
+                    return
+                bdir = orch.work_root / rid / "bundle"
+                self._send_html(200, render_run_log_page(run, bundle_dir=bdir))
                 return
 
             if self.path == "/runs" or self.path.startswith("/runs?"):
