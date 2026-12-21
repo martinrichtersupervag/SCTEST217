@@ -11,7 +11,9 @@ body{font-family:system-ui,sans-serif;max-width:1240px;margin:2rem auto;padding:
 .nav a{display:inline-block;margin-right:0.6rem;padding:7px 13px;background:#0f172a;color:#fff;text-decoration:none;border-radius:6px;font-size:0.92rem;}
 .nav a.active{background:#2563eb;}
 .card{background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:1rem 1.2rem;margin:1.1rem 0;}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;}
+fieldset{border:1px solid #cbd5e1;border-radius:7px;padding:0.75rem 1rem 0.9rem;margin:0.85rem 0;background:#fff;}
+legend{font-size:0.88rem;font-weight:700;color:#1e293b;padding:0 6px;}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;}
 label{display:flex;flex-direction:column;font-size:0.85rem;font-weight:600;color:#334155;gap:4px;}
 input,select,textarea{padding:7px 9px;border:1px solid #94a3b8;border-radius:5px;font-size:0.92rem;}
 button{padding:8px 14px;background:#2563eb;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:600;}
@@ -434,44 +436,59 @@ def render_runs_page(
       <h3>{html.escape(form_heading)}</h3>
       <form id="runForm" method="POST" action="/ui/runs">
         <input type="hidden" name="parent_run_id" value="{html.escape(cl.get('run_id', ''))}">
-        <div class="grid">
-          <label>Projekt Kadi4Mat <select name="project_id">{proj_opts}</select></label>
-          <label>Operátor (KDO) <select name="operator_username">{user_opts}</select></label>
-          <label>Název testu <input name="title" value="{html.escape(default_title)}" placeholder="např. URLLC 5QI 82 compliance" required></label>
-          <label>Prostředí / HW sestava
-            <select name="site_profile">
-              {_env_options_html(environments or [], selected=cl.get('site_profile', ''))}
-            </select>
-          </label>
-          <label>Git repozitář projektu (volitelné, přepíše výchozí) <input name="repo_url" value="{html.escape(cl.get('repo_url', ''))}" placeholder="https://github.com/... nebo root@host:/path"></label>
-          <label>Git větev / tag / SHA <input name="repo_ref" value="{html.escape(cl.get('repo_ref', ''))}" placeholder="master / main"></label>
-          <label>Délka testu (sekundy) <input type="number" name="duration_planned_s" value="{int(cl.get('duration_planned_s', 60))}" min="10" required></label>
-          <label>DDS Vendor
-            <select name="dds_vendor">{_sel_opts([('CycloneDDS','CycloneDDS'),('FastDDS','FastDDS'),('ConnextDDS','RTI Connext DDS'),('CoreDX','CoreDX')], cl.get('dds_vendor', 'CycloneDDS'))}</select>
-          </label>
-          <label>5G QoS profil
-            <select name="network_5g_profile">{_sel_opts([('5QI 82 URLLC','5QI 82 URLLC'),('5QI 9 Best Effort','5QI 9 Best Effort')], cl.get('network_5g_profile', '5QI 82 URLLC'))}</select>
-          </label>
-          <label>Režim záznamu PCAP
-            <select name="pcap_mode">{_sel_opts([('headers_only','Pouze hlavičky RTPS (výchozí)'),('full_with_video','Plný záznam včetně videa')], cl.get('pcap_mode', 'headers_only'))}</select>
-          </label>
-          <label>Očekávaná DDS Reliability
-            <select name="qos_reliability">{_sel_opts([('RELIABLE','RELIABLE'),('BEST_EFFORT','BEST_EFFORT')], cl_qos.get('reliability', 'RELIABLE'))}</select>
-          </label>
-          <label>Očekávaná DDS Durability
-            <select name="qos_durability">{_sel_opts([('TRANSIENT_LOCAL','TRANSIENT_LOCAL'),('VOLATILE','VOLATILE')], cl_qos.get('durability', 'TRANSIENT_LOCAL'))}</select>
-          </label>
-          <label>Chování po skončení testu
-            <select name="teardown_policy">{_sel_opts(list(TEARDOWN_LABELS.items()), cl.get('teardown_policy', 'destroy_nodes'))}</select>
-          </label>
-        </div>
-        <h4 style="margin-top:1rem;">Přiřazení rolí na registrované počítače (Proxmox LXC / Raspberry Pi / Server / OpenWrt)</h4>
-        <div class="grid">
-          <label>dds-node <select name="target_dds_nodes">{_target_opts(cl_roles.get('dds_nodes', ''))}</select></label>
-          <label>ros2-node <select name="target_ros2_nodes">{_target_opts(cl_roles.get('ros2_nodes', ''))}</select></label>
-          <label>gateway-node <select name="target_gateway_nodes">{_target_opts(cl_roles.get('gateway_nodes', ''))}</select></label>
-          <label>monitor-node <select name="target_monitoring_nodes">{_target_opts(cl_roles.get('monitoring_nodes', ''))}</select></label>
-        </div>
+        <fieldset>
+          <legend>Základní údaje testu</legend>
+          <div class="grid">
+            <label>Projekt Kadi4Mat <select name="project_id">{proj_opts}</select></label>
+            <label>Operátor (KDO) <select name="operator_username">{user_opts}</select></label>
+            <label>Název testu <input name="title" value="{html.escape(default_title)}" placeholder="např. URLLC 5QI 82 compliance" required></label>
+            <label>Prostředí / HW sestava
+              <select name="site_profile">
+                {_env_options_html(environments or [], selected=cl.get('site_profile', ''))}
+              </select>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Zdrojový kód a životní cyklus testu</legend>
+          <div class="grid">
+            <label>Git repozitář projektu (volitelné, přepíše výchozí) <input name="repo_url" value="{html.escape(cl.get('repo_url', ''))}" placeholder="https://github.com/... nebo root@host:/path"></label>
+            <label>Git větev / tag / SHA <input name="repo_ref" value="{html.escape(cl.get('repo_ref', ''))}" placeholder="master / main"></label>
+            <label>Délka testu (sekundy) <input type="number" name="duration_planned_s" value="{int(cl.get('duration_planned_s', 60))}" min="10" required></label>
+            <label>Chování po skončení testu
+              <select name="teardown_policy">{_sel_opts(list(TEARDOWN_LABELS.items()), cl.get('teardown_policy', 'destroy_nodes'))}</select>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Parametry DDS, 5G QoS a záznamu</legend>
+          <div class="grid">
+            <label>DDS Vendor
+              <select name="dds_vendor">{_sel_opts([('CycloneDDS','CycloneDDS'),('FastDDS','FastDDS'),('ConnextDDS','RTI Connext DDS'),('CoreDX','CoreDX')], cl.get('dds_vendor', 'CycloneDDS'))}</select>
+            </label>
+            <label>5G QoS profil
+              <select name="network_5g_profile">{_sel_opts([('5QI 82 URLLC','5QI 82 URLLC'),('5QI 9 Best Effort','5QI 9 Best Effort')], cl.get('network_5g_profile', '5QI 82 URLLC'))}</select>
+            </label>
+            <label>Režim záznamu PCAP
+              <select name="pcap_mode">{_sel_opts([('headers_only','Pouze hlavičky RTPS (výchozí)'),('full_with_video','Plný záznam včetně videa')], cl.get('pcap_mode', 'headers_only'))}</select>
+            </label>
+            <label>Očekávaná DDS Reliability
+              <select name="qos_reliability">{_sel_opts([('RELIABLE','RELIABLE'),('BEST_EFFORT','BEST_EFFORT')], cl_qos.get('reliability', 'RELIABLE'))}</select>
+            </label>
+            <label>Očekávaná DDS Durability
+              <select name="qos_durability">{_sel_opts([('TRANSIENT_LOCAL','TRANSIENT_LOCAL'),('VOLATILE','VOLATILE')], cl_qos.get('durability', 'TRANSIENT_LOCAL'))}</select>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Přiřazení rolí na registrované počítače (Proxmox LXC / Raspberry Pi / Server / OpenWrt)</legend>
+          <div class="grid">
+            <label>dds-node <select name="target_dds_nodes">{_target_opts(cl_roles.get('dds_nodes', ''))}</select></label>
+            <label>ros2-node <select name="target_ros2_nodes">{_target_opts(cl_roles.get('ros2_nodes', ''))}</select></label>
+            <label>gateway-node <select name="target_gateway_nodes">{_target_opts(cl_roles.get('gateway_nodes', ''))}</select></label>
+            <label>monitor-node <select name="target_monitoring_nodes">{_target_opts(cl_roles.get('monitoring_nodes', ''))}</select></label>
+          </div>
+        </fieldset>
         <div style="margin-top:0.8rem;display:flex;gap:18px;flex-wrap:wrap;align-items:center;">
           <label style="flex-direction:row;align-items:center;"><input type="checkbox" name="lightweight_ram" value="1"{lw_checked}> Odlehčený RAM profil (pro 8 GB stroje)</label>
         </div>
