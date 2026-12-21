@@ -23,27 +23,26 @@ Namísto pevně zakódovaných lokalit a IP plánů spravuje `SCTEST217` konfigu
 
 `SCTEST217` tvoří permanentní řídicí a datovou vrstvu (nevyžaduje Proxmox cluster) a cílové stroje řídí přes **SSH + Ansible**. Zničení nebo přestavba libovolného testbedu se uložených měření v Kadi4Mat nikdy nedotkne.
 
+### Permanentní jádro (`SCTEST217`)
+
+```mermaid
+flowchart LR
+    UI["Web UI a Orchestrator (:8501) - /config, /targets, /runs"]
+    RDM["Kadi4Mat a Zenodo Sandbox (01-bronze, 02-silver, 03-gold)"]
+    ANA["Analyticke prostredi (JupyterLab + sctest217 SDK)"]
+    UI <--> RDM
+    ANA <--> RDM
+```
+
+### Efemérní / Heterogenní Testbed (libovolné prostředí)
+
 ```mermaid
 flowchart TB
-    subgraph Core["Permanentni jadro (SCTEST217)"]
-        UI["Web UI a Orchestrator (:8501) - /config, /targets, /runs"]
-        RDM["Kadi4Mat a Zenodo Sandbox (01-bronze, 02-silver, 03-gold)"]
-        ANA["Analyticke prostredi (JupyterLab + sctest217 SDK)"]
-        UI <--> RDM
-        ANA <--> RDM
-    end
-
-    subgraph SUT["Efemerni / Heterogenni Testbed (libovolne prostredi)"]
-        NET["Router / Sitova vrstva (L2 / NAT + DDS_ISOLATION_GUARD)"]
-        NODES["Uzly testbedu (fyzicke i virtualizovane: Proxmox LXC / VM / Server / RPi / Banana Pi)"]
-        NET <-->|"Ethernet / VLAN"| NODES
-        NET <-->|"Wi-Fi"| NODES
-        NET <-->|"5G (simulovane / realne)"| NODES
-        NET <-->|"VPN / NAT tunel"| NODES
-    end
-
-    UI -->|"SSH / Ansible (preflight, deploy, mereni)"| NET
-    NET -.->|"Out-of-Band Pull (surova data, PCAP, metriky)"| UI
+    NET["Router / Sitova vrstva (L2 / NAT + DDS_ISOLATION_GUARD)"]
+    NODES["Uzly testbedu (fyzicke i virtualizovane: Proxmox LXC / VM / Server / RPi / Banana Pi)"]
+    NET <-->|"Ethernet / VLAN"| NODES
+    NET <-->|"Wi-Fi"| NODES
+    NET <-->|"5G (simulovane / realne)"| NODES
 ```
 
 ### 2.1 Registr výpočetních cílů (`compute_targets`)
