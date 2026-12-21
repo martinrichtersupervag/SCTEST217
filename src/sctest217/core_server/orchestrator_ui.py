@@ -248,6 +248,67 @@ def render_targets_page(
     </body></html>"""
 
 
+def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:
+    """Vypočítá čitelný začátek, plánovaný/skutečný konec, uplynulý a zbývající čas."""
+    from datetime import datetime, timedelta, timezone
+
+    def _fmt_dt(iso: str) -> str:
+        if not iso:
+            return "—"
+        try:
+            dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+            return dt.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+        except Exception:
+            return iso[:19].replace("T", " ")
+
+    def _fmt_dur(sec: float) -> str:
+        sec_i = max(0, int(sec))
+        h, rem = divmod(sec_i, 3600)
+        m, s = divmod(rem, 60)
+        return f"{h:02d}:{m:02d}:{s:02d}"
+
+    started_iso = run.get("started_at") or ""
+    ended_iso = run.get("ended_at") or ""
+    planned_s = int(run.get("duration_planned_s") or 0)
+    active_states = {"QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
+    is_active = run.get("state") in active_states
+
+    elapsed_s = 0.0
+    remaining_s = float(planned_s)
+    eta_iso = ""
+    pct = 0.0
+
+    if started_iso:
+        try:
+            st = datetime.fromisoformat(started_iso.replace("Z", "+00:00"))
+            now = datetime.now(timezone.utc)
+            if ended_iso and not is_active:
+                en = datetime.fromisoformat(ended_iso.replace("Z", "+00:00"))
+                elapsed_s = max(0.0, (en - st).total_seconds())
+                remaining_s = 0.0
+                pct = 100.0
+            else:
+                elapsed_s = max(0.0, (now - st).total_seconds())
+                eta = st + timedelta(seconds=planned_s)
+                eta_iso = eta.isoformat()
+                remaining_s = max(0.0, (eta - now).total_seconds())
+                pct = min(100.0, round((elapsed_s / planned_s) * 100.0, 1)) if planned_s > 0 else 0.0
+        except Exception:
+            pass
+
+    return {
+        "started_display": _fmt_dt(started_iso),
+        "ended_display": _fmt_dt(ended_iso) if ended_iso else ("—" if not eta_iso else f"≈ {_fmt_dt(eta_iso)}"),
+        "end_label": "Konec" if ended_iso else "Odhadovaný konec (ETA)",
+        "elapsed_display": _fmt_dur(elapsed_s),
+        "remaining_display": _fmt_dur(remaining_s),
+        "remaining_s": int(remaining_s),
+        "elapsed_s": int(elapsed_s),
+        "pct": pct,
+        "is_active": is_active,
+    }
+
+
 def render_run_log_page(
     run: Dict[str, Any],
     bundle_dir: Any = None,
@@ -256,8 +317,8 @@ def render_run_log_page(
     from pathlib import Path
 
     rid = html.escape(run["run_id"])
-    active_states = {"QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
-    is_active = run["state"] in active_states
+    tm = _timing_summary(run)
+    is_active = tm["is_active"]
 
     extra_sections = ""
     if bundle_dir:
@@ -314,11 +375,19 @@ def render_run_log_page(
         <b>Projekt:</b> <code>{html.escape(run['project_id'])}</code> |
         <b>Operátor:</b> {html.escape(run['operator_username'])} |
         <b>Slot:</b> {run['slot_id']} (<code>{html.escape(run['bridge_name'])}</code>) |
-        <b>Délka:</b> {run['duration_planned_s']} s (skutečně: {run.get('duration_actual_s', 0)} s)<br>
+        <b>Délka:</b> {run['duration_planned_s']} s<br>
+        <b>Začátek:</b> <code>{html.escape(tm['started_display'])}</code> |
+        <b>{html.escape(tm['end_label'])}:</b> <code>{html.escape(tm['ended_display'])}</code><br>
+        <b>Uplynulo:</b> <code id='elapsedTxt'>{html.escape(tm['elapsed_display'])}</code> |
+        <b>Zbývá:</b> <code id='remainTxt'>{html.escape(tm['remaining_display'])}</code> ({tm['pct']} %)<br>
         <b>Úklid:</b> <code>{html.escape(run.get('teardown_policy', 'destroy_nodes'))}</code> |
         <b>PCAP:</b> <code>{html.escape(run.get('pcap_mode', 'headers_only'))}</code> |
         <b>5G profil:</b> {html.escape(run.get('network_5g_profile', ''))}
       </p>
+      <div style="background:#e2e8f0;border-radius:999px;height:10px;margin:0.65rem 0;overflow:hidden;">
+        <div style="background:#2563eb;height:100%;width:{tm['pct']}%;"></div>
+      </div>
+      {'<script>(function(){let el=' + str(tm['elapsed_s']) + ',rm=' + str(tm['remaining_s']) + ';const f=s=>{s=Math.max(0,Math.floor(s));const h=String(Math.floor(s/3600)).padStart(2,"0"),m=String(Math.floor((s%3600)/60)).padStart(2,"0"),x=String(s%60).padStart(2,"0");return h+":"+m+":"+x;};setInterval(()=>{el++;if(rm>0)rm--;const e1=document.getElementById("elapsedTxt"),r1=document.getElementById("remainTxt");if(e1)e1.textContent=f(el);if(r1)r1.textContent=f(rm);},1000);})();</script>' if is_active else ''}
       <div style="margin-top:0.6rem;display:flex;gap:14px;align-items:center;">
         <button type="button" class="small secondary" onclick="location.reload()">↻ Obnovit nyní</button>
         {refresh_controls}
@@ -398,12 +467,13 @@ def render_runs_page(
             f"</details></div>"
         )
         parent_info = f"<br><small>Kopie z: <code>{html.escape(r['parent_run_id'])}</code></small>" if r.get("parent_run_id") else ""
+        tm = _timing_summary(r)
         run_rows_list.append(
             f"<tr>"
             f"<td><code>{rid_esc}</code>{parent_info}<br>{clone_btn}{stop_btn}</td>"
             f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])}) | úklid: {html.escape(r.get('teardown_policy', 'destroy_nodes'))}</small>{log_html}</td>"
             f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
-            f"<td>{r['duration_planned_s']} s<br><small>skutečně: {r.get('duration_actual_s', 0)} s | max: {(r.get('preflight') or {}).get('max_safe_duration_s', '—')} s</small></td>"
+            f"<td>{r['duration_planned_s']} s<br><small>start: {html.escape(tm['started_display'][:19])}<br>uplynulo: {html.escape(tm['elapsed_display'])}<br>zbývá: {html.escape(tm['remaining_display'])}</small></td>"
             f"<td><span class='badge badge-{html.escape(r['state'])}'>{html.escape(r['state'])}</span></td>"
             f"<td><span class='badge badge-{html.escape(r['compliance_verdict'] or 'QUEUED')}'>{html.escape(r['compliance_verdict'] or '—')}</span></td>"
             f"<td><code>{html.escape(r['kadi_bronze_id'] or '—')}</code><br><small>Silver: <code>{html.escape(r['kadi_silver_id'] or '—')}</code></small></td>"
