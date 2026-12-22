@@ -131,3 +131,47 @@ flowchart LR
 
 *Pozn. pro budoucí rozšíření:* při zapojení více než 3–4 fyzických uzlů (další Raspberry Pi, Banana Pi, reálný 5G modem/OpenWrt) stačí vyměnit `hEX` za 8portový/16portový managed switch s HW mirroringem (např. **MikroTik CRS310-8G+2S+IN** nebo **CSS326-24G-2S+RM**).
 
+---
+
+## 9. Použití `SCTEST217` bez živého měření (pouze záznam a zpracování externích dat)
+
+Aktivní monitoring (`CT 313`), Ansible orchestrace (`/runs`) i MikroTik SPAN jsou **čistě volitelné moduly**. `SCTEST217` lze kdykoli používat samostatně jako lehké FAIR úložiště a analytickou pomůcku pro externě naměřená data (typicky např. projekt `icaros48` z lokálního PC `d:\prog\python\jupyter\icaros48`).
+
+### Krok za krokem
+1. **Založení projektu:**
+   - Na webu `http://<core_ip>:8501/` nebo přes manifest `projects/<projekt>.yml` (`ansible-playbook playbooks/create_project.yml -e @../projects/<projekt>.yml`).
+   - V Kadi4Mat se založí izolované kolekce `proj-<id>` (`01-bronze`, `02-silver`, `03-gold`).
+   - Projektový JupyterLab (`CT 320+`) je volitelný – lze pracovat čistě lokálně přes `sctest217` Python SDK.
+2. **Nahrání surových externích dat do `01-bronze` (neměnná vrstva):**
+   ```python
+   from sctest217 import TestbedClient
+
+   tb = TestbedClient(project_id="icaros48")
+   tb.upload_bronze(
+       "data/1 C.txt",
+       identifier="icaros48-raw-1c",
+       title="Měření 1 °C",
+   )
+   ```
+3. **Zpracování dat a uložení do `02-silver` (s lineage vazbou `is_derived_from`):**
+   ```python
+   tb.save_silver(
+       "data_correctedTimeStamp/1 C.txt",
+       identifier="icaros48-silver-1c",
+       title="Měření 1 °C (opravený timestamp 15 Hz)",
+       derived_from="icaros48-raw-1c",
+   )
+   ```
+4. **Volitelný RO-Crate export a publikace DOI v lokálním Zenodo Sandboxu (`03-gold`):**
+   ```python
+   pub = tb.publish_to_zenodo(
+       title="Icaros48 – Teplotní odezva optického vlákna",
+       files=["README_INPUTSIGNAL_TIMING.MD"],
+       layer="SILVER",
+   )
+   print("Testovací DOI:", pub["doi"])
+   ```
+
+*(Stránky `/config`, `/targets`, `/runs` a případný `CT 313` se v tomto režimu vůbec nevyužívají a běh projektu nijak neovlivňují.)*
+
+
