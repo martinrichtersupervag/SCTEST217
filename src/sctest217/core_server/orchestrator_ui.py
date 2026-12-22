@@ -317,6 +317,18 @@ def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _grafana_url(run: Dict[str, Any]) -> str:
+    rid = html.escape(str(run.get("run_id", "")))
+    base = f"http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs?var-run_id={rid}"
+    ms = _parse_iso(str(run.get("measuring_started_at") or run.get("started_at") or ""))
+    me = _parse_iso(str(run.get("ended_at") or ""))
+    if ms and me and run.get("state") in ("COMPLETED", "FAILED"):
+        f_ms = int((ms.timestamp() - 30) * 1000)
+        t_ms = int((me.timestamp() + 30) * 1000)
+        return f"{base}&from={f_ms}&to={t_ms}"
+    return f"{base}&from=now-5m&to=now&refresh=5s"
+
+
 def render_run_log_page(
     run: Dict[str, Any],
     bundle_dir: Any = None,
@@ -372,7 +384,7 @@ def render_run_log_page(
     <h1>Log běhu: <code>{rid}</code></h1>
     <div class="nav">
       <a href="/runs">← Zpět na seznam běhů</a>
-      <a href="http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs?var-run_id={rid}" target="_blank" style="background:#059669;">📊 Otevřít v Grafaně</a>
+      <a href="{_grafana_url(run)}" target="_blank" style="background:#059669;">📊 Otevřít v Grafaně</a>
       <a href="/runs?clone={rid}" style="background:#475569;">🔁 Zkopírovat / Opakovat</a>
       <a href="/api/v1/runs/{rid}" target="_blank">JSON API</a>
     </div>
@@ -423,7 +435,7 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
             f"background:#475569;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🔁 Zkopírovat / Opakovat</a>"
         )
         grafana_btn = (
-            f"<a href='http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs?var-run_id={rid_esc}' "
+            f"<a href='{_grafana_url(r)}' "
             f"target='_blank' style='display:inline-block;margin-top:5px;padding:3px 7px;"
             f"background:#059669;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>📊 Otevřít v Grafaně</a>"
         )

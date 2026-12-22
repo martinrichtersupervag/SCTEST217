@@ -104,6 +104,7 @@
         "title": "SCTEST217 Digital Shadow Runs",
         "tags": ["sctest217", "digital-shadow", "dds"],
         "timezone": "browser",
+        "time": { "from": "now-5m", "to": "now" },
         "refresh": "5s",
         "schemaVersion": 39,
         "templating": {
@@ -126,8 +127,9 @@
             "id": 1,
             "type": "stat",
             "title": "DDS Isolation Guard (1 = aktivní)",
-            "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+            "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_isolation_guard_active{run_id=~\"$run_id\"})", "refId": "A" }
             ]
@@ -136,8 +138,9 @@
             "id": 2,
             "type": "stat",
             "title": "Úniky RTPS na vmbr0 (musí být 0)",
-            "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+            "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_external_rtps_observed_total{run_id=~\"$run_id\"})", "refId": "A" }
             ]
@@ -146,8 +149,9 @@
             "id": 3,
             "type": "stat",
             "title": "Režim izolace (1 = strict)",
-            "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+            "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "orange", "value": null }, { "color": "green", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_isolation_mode_strict{run_id=~\"$run_id\"})", "refId": "A" }
             ]
@@ -156,8 +160,9 @@
             "id": 4,
             "type": "stat",
             "title": "Blokované pokusy (DROP)",
-            "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+            "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_leak_blocked_total{run_id=~\"$run_id\"})", "refId": "A" }
             ]
@@ -166,8 +171,9 @@
             "id": 5,
             "type": "stat",
             "title": "DDS Participanti",
-            "gridPos": { "h": 4, "w": 6, "x": 0, "y": 5 },
+            "gridPos": { "h": 4, "w": 6, "x": 0, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } } },
             "targets": [
               { "expr": "max(dds_discovery_participants{run_id=~\"$run_id\"})", "refId": "A" }
             ]
@@ -176,8 +182,9 @@
             "id": 6,
             "type": "stat",
             "title": "DDS DataWriters (PUB)",
-            "gridPos": { "h": 4, "w": 6, "x": 6, "y": 5 },
+            "gridPos": { "h": 4, "w": 6, "x": 6, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "green" } } },
             "targets": [
               { "expr": "max(dds_discovery_writers{run_id=~\"$run_id\"})", "refId": "A" }
             ]
@@ -186,8 +193,9 @@
             "id": 7,
             "type": "stat",
             "title": "DDS DataReaders (SUB)",
-            "gridPos": { "h": 4, "w": 6, "x": 12, "y": 5 },
+            "gridPos": { "h": 4, "w": 6, "x": 12, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "purple" } } },
             "targets": [
               { "expr": "max(dds_discovery_readers{run_id=~\"$run_id\"})", "refId": "A" }
             ]
@@ -196,8 +204,9 @@
             "id": 8,
             "type": "stat",
             "title": "QoS neshody (mismatch)",
-            "gridPos": { "h": 4, "w": 6, "x": 18, "y": 5 },
+            "gridPos": { "h": 4, "w": 6, "x": 18, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_qos_mismatch_count{run_id=~\"$run_id\"})", "refId": "A" }
             ]
@@ -206,20 +215,20 @@
             "id": 9,
             "type": "timeseries",
             "title": "CPU vytížení uzlů slotu (%)",
-            "gridPos": { "h": 8, "w": 8, "x": 0, "y": 9 },
+            "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
-            "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } },
+            "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 12, "lineWidth": 2 } } },
             "targets": [
-              { "expr": "max by (node) (100 - (avg by (node) (rate(node_cpu_seconds_total{mode=\"idle\",run_id=~\"$run_id\"}[1m])) * 100))", "legendFormat": "{{node}}", "refId": "A" }
+              { "expr": "max by (node) (100 - (avg by (node) (rate(node_cpu_seconds_total{mode=\"idle\",run_id=~\"$run_id\"}[15s])) * 100))", "legendFormat": "{{node}}", "refId": "A" }
             ]
           },
           {
             "id": 10,
             "type": "timeseries",
             "title": "RAM využití uzlů slotu (%)",
-            "gridPos": { "h": 8, "w": 8, "x": 8, "y": 9 },
+            "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
-            "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } },
+            "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 12, "lineWidth": 2 } } },
             "targets": [
               { "expr": "max by (node) ((1 - (node_memory_MemAvailable_bytes{run_id=~\"$run_id\"} / node_memory_MemTotal_bytes{run_id=~\"$run_id\"})) * 100)", "legendFormat": "{{node}}", "refId": "A" }
             ]
@@ -228,20 +237,59 @@
             "id": 11,
             "type": "timeseries",
             "title": "Síťový provoz eth0 Rx/Tx (B/s)",
-            "gridPos": { "h": 8, "w": 8, "x": 16, "y": 9 },
+            "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
-            "fieldConfig": { "defaults": { "unit": "Bps" } },
+            "fieldConfig": { "defaults": { "unit": "Bps", "custom": { "fillOpacity": 10, "lineWidth": 2 } } },
             "targets": [
-              { "expr": "max by (node) (rate(node_network_receive_bytes_total{device=\"eth0\",run_id=~\"$run_id\"}[1m]))", "legendFormat": "Rx {{node}}", "refId": "A" },
-              { "expr": "max by (node) (rate(node_network_transmit_bytes_total{device=\"eth0\",run_id=~\"$run_id\"}[1m]))", "legendFormat": "Tx {{node}}", "refId": "B" }
+              { "expr": "max by (node) (rate(node_network_receive_bytes_total{device=\"eth0\",run_id=~\"$run_id\"}[15s]))", "legendFormat": "Rx {{node}}", "refId": "A" },
+              { "expr": "max by (node) (rate(node_network_transmit_bytes_total{device=\"eth0\",run_id=~\"$run_id\"}[15s]))", "legendFormat": "Tx {{node}}", "refId": "B" }
             ]
           },
           {
             "id": 12,
             "type": "timeseries",
-            "title": "Průběh izolace a blokovaných pokusů v čase",
-            "gridPos": { "h": 8, "w": 24, "x": 0, "y": 17 },
+            "title": "Paketová rychlost eth0 (pakety/s)",
+            "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "unit": "pps", "custom": { "fillOpacity": 10, "lineWidth": 2 } } },
+            "targets": [
+              { "expr": "max by (node) (rate(node_network_receive_packets_total{device=\"eth0\",run_id=~\"$run_id\"}[15s]))", "legendFormat": "Rx {{node}}", "refId": "A" },
+              { "expr": "max by (node) (rate(node_network_transmit_packets_total{device=\"eth0\",run_id=~\"$run_id\"}[15s]))", "legendFormat": "Tx {{node}}", "refId": "B" }
+            ]
+          },
+          {
+            "id": 13,
+            "type": "timeseries",
+            "title": "DDS Discovery v čase (Participanti / Writers / Readers)",
+            "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "min": 0, "decimals": 0, "custom": { "fillOpacity": 10, "lineWidth": 2, "drawStyle": "line", "lineInterpolation": "stepAfter" } } },
+            "targets": [
+              { "expr": "max(dds_discovery_participants{run_id=~\"$run_id\"})", "legendFormat": "Participanti", "refId": "A" },
+              { "expr": "max(dds_discovery_writers{run_id=~\"$run_id\"})", "legendFormat": "DataWriters (PUB)", "refId": "B" },
+              { "expr": "max(dds_discovery_readers{run_id=~\"$run_id\"})", "legendFormat": "DataReaders (SUB)", "refId": "C" }
+            ]
+          },
+          {
+            "id": 14,
+            "type": "table",
+            "title": "Objevené DDS Endpointy a QoS (dds_endpoint_info)",
+            "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max by (role, topic, host, reliability, durability, history) (dds_endpoint_info{run_id=~\"$run_id\"})", "format": "table", "instant": true, "refId": "A" }
+            ],
+            "transformations": [
+              { "id": "organize", "options": { "excludeByName": { "Time": true, "Value": true } } }
+            ]
+          },
+          {
+            "id": 15,
+            "type": "timeseries",
+            "title": "Izolace a blokované pokusy v čase (vmbr20 → vmbr0)",
+            "gridPos": { "h": 6, "w": 24, "x": 0, "y": 32 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "min": 0, "decimals": 0, "custom": { "lineWidth": 2 } } },
             "targets": [
               { "expr": "max by (run_id) (dds_leak_blocked_total{run_id=~\"$run_id\"})", "legendFormat": "blocked {{run_id}}", "refId": "A" },
               { "expr": "max by (run_id) (dds_external_rtps_observed_total{run_id=~\"$run_id\"})", "legendFormat": "leaks {{run_id}}", "refId": "B" }
