@@ -164,9 +164,83 @@
           },
           {
             "id": 5,
+            "type": "stat",
+            "title": "DDS Participanti",
+            "gridPos": { "h": 4, "w": 6, "x": 0, "y": 5 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max(dds_discovery_participants{run_id=~\"$run_id\"})", "refId": "A" }
+            ]
+          },
+          {
+            "id": 6,
+            "type": "stat",
+            "title": "DDS DataWriters (PUB)",
+            "gridPos": { "h": 4, "w": 6, "x": 6, "y": 5 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max(dds_discovery_writers{run_id=~\"$run_id\"})", "refId": "A" }
+            ]
+          },
+          {
+            "id": 7,
+            "type": "stat",
+            "title": "DDS DataReaders (SUB)",
+            "gridPos": { "h": 4, "w": 6, "x": 12, "y": 5 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max(dds_discovery_readers{run_id=~\"$run_id\"})", "refId": "A" }
+            ]
+          },
+          {
+            "id": 8,
+            "type": "stat",
+            "title": "QoS neshody (mismatch)",
+            "gridPos": { "h": 4, "w": 6, "x": 18, "y": 5 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max(dds_qos_mismatch_count{run_id=~\"$run_id\"})", "refId": "A" }
+            ]
+          },
+          {
+            "id": 9,
+            "type": "timeseries",
+            "title": "CPU vytížení uzlů slotu (%)",
+            "gridPos": { "h": 8, "w": 8, "x": 0, "y": 9 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } },
+            "targets": [
+              { "expr": "max by (node) (100 - (avg by (node) (rate(node_cpu_seconds_total{mode=\"idle\",run_id=~\"$run_id\"}[1m])) * 100))", "legendFormat": "{{node}}", "refId": "A" }
+            ]
+          },
+          {
+            "id": 10,
+            "type": "timeseries",
+            "title": "RAM využití uzlů slotu (%)",
+            "gridPos": { "h": 8, "w": 8, "x": 8, "y": 9 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 } },
+            "targets": [
+              { "expr": "max by (node) ((1 - (node_memory_MemAvailable_bytes{run_id=~\"$run_id\"} / node_memory_MemTotal_bytes{run_id=~\"$run_id\"})) * 100)", "legendFormat": "{{node}}", "refId": "A" }
+            ]
+          },
+          {
+            "id": 11,
+            "type": "timeseries",
+            "title": "Síťový provoz eth0 Rx/Tx (B/s)",
+            "gridPos": { "h": 8, "w": 8, "x": 16, "y": 9 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "fieldConfig": { "defaults": { "unit": "Bps" } },
+            "targets": [
+              { "expr": "max by (node) (rate(node_network_receive_bytes_total{device=\"eth0\",run_id=~\"$run_id\"}[1m]))", "legendFormat": "Rx {{node}}", "refId": "A" },
+              { "expr": "max by (node) (rate(node_network_transmit_bytes_total{device=\"eth0\",run_id=~\"$run_id\"}[1m]))", "legendFormat": "Tx {{node}}", "refId": "B" }
+            ]
+          },
+          {
+            "id": 12,
             "type": "timeseries",
             "title": "Průběh izolace a blokovaných pokusů v čase",
-            "gridPos": { "h": 9, "w": 24, "x": 0, "y": 5 },
+            "gridPos": { "h": 8, "w": 24, "x": 0, "y": 17 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "targets": [
               { "expr": "max by (run_id) (dds_leak_blocked_total{run_id=~\"$run_id\"})", "legendFormat": "blocked {{run_id}}", "refId": "A" },

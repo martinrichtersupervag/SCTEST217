@@ -715,16 +715,67 @@ class TestRunOrchestrator:
             if not pve_ip:
                 return
             slot_id = int(run_rec.get("slot_id", 0))
+            base_port = 19105 + slot_id * 20
             exporter_ip = f"192.168.{20 + slot_id}.1"
-            local_port = 19105 + slot_id
+
+            # Sestavení všech read-only forwardů přes jediné dvě SSH relace (izolace + discovery + node_exporter)
+            forwards: List[tuple[int, str, int, Dict[str, str]]] = [
+                (
+                    base_port,
+                    exporter_ip,
+                    9105,
+                    {
+                        "job": "dds_isolation_guard",
+                        "exporter_endpoint": f"{exporter_ip}:9105",
+                    },
+                )
+            ]
+            node_idx = 0
+            for node in resolved_topology:
+                n_ip = str(node.get("node_ip") or "").strip()
+                n_host = str(node.get("hostname") or node.get("role") or f"node-{node_idx}").strip()
+                if not n_ip:
+                    continue
+                if node.get("role") == "monitoring_nodes":
+                    forwards.append(
+                        (
+                            base_port + 1,
+                            n_ip,
+                            9106,
+                            {
+                                "job": "dds_discovery_exporter",
+                                "node": n_host,
+                                "exporter_endpoint": f"{n_ip}:9106",
+                            },
+                        )
+                    )
+                forwards.append(
+                    (
+                        base_port + 5 + node_idx,
+                        n_ip,
+                        9100,
+                        {
+                            "job": "node_exporter",
+                            "node": n_host,
+                            "exporter_endpoint": f"{n_ip}:9100",
+                        },
+                    )
+                )
+                node_idx += 1
+
+            l_args: List[str] = []
+            r_args: List[str] = []
+            for lport, remote_ip, remote_port, _labels in forwards:
+                l_args += ["-L", f"127.0.0.1:{lport}:{remote_ip}:{remote_port}"]
+                r_args += ["-R", f"127.0.0.1:{lport}:127.0.0.1:{lport}"]
 
             p_local = subprocess.Popen(
-                ["ssh"] + tunnel_opts + ["-L", f"127.0.0.1:{local_port}:{exporter_ip}:9105", f"root@{pve_ip}"],
+                ["ssh"] + tunnel_opts + l_args + [f"root@{pve_ip}"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             p_remote = subprocess.Popen(
-                ["ssh"] + tunnel_opts + ["-R", f"127.0.0.1:{local_port}:127.0.0.1:{local_port}", f"root@{mon_host}"],
+                ["ssh"] + tunnel_opts + r_args + [f"root@{mon_host}"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
@@ -741,18 +792,18 @@ class TestRunOrchestrator:
                 )
                 return
 
+            common_labels = {
+                "run_id": rid,
+                "project_id": str(run_rec["project_id"]),
+                "site_profile": str(run_rec["site_profile"]),
+                "dds_vendor": str(run_rec["dds_vendor"]),
+            }
             payload = [
                 {
-                    "targets": [f"127.0.0.1:{local_port}"],
-                    "labels": {
-                        "run_id": rid,
-                        "project_id": str(run_rec["project_id"]),
-                        "site_profile": str(run_rec["site_profile"]),
-                        "dds_vendor": str(run_rec["dds_vendor"]),
-                        "job": "dds_isolation_guard",
-                        "exporter_endpoint": f"{exporter_ip}:9105",
-                    },
+                    "targets": [f"127.0.0.1:{lport}"],
+                    "labels": {**common_labels, **extra_labels},
                 }
+                for lport, _rip, _rport, extra_labels in forwards
             ]
             subprocess.run(
                 ["ssh"] + common_opts + [f"root@{mon_host}", f"mkdir -p /etc/prometheus/targets && cat > {target_file}"],
@@ -764,7 +815,7 @@ class TestRunOrchestrator:
             self._log(
                 rid,
                 logs,
-                f"Prometheus target zaregistrován na {mon_host} ({target_file}) přes SSH tunel -> {exporter_ip}:9105.",
+                f"Prometheus targety ({len(payload)}×: izolace, discovery, node_exporter) zaregistrovány na {mon_host} přes SSH tunel.",
             )
         except Exception as exc:
             self._close_prom_tunnels(rid)
