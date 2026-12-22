@@ -256,8 +256,10 @@ def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:
         if not iso:
             return "—"
         try:
+            from zoneinfo import ZoneInfo
+
             dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
-            return dt.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+            return dt.astimezone(ZoneInfo("Europe/Prague")).strftime("%Y-%m-%d %H:%M:%S %Z")
         except Exception:
             return iso[:19].replace("T", " ")
 
