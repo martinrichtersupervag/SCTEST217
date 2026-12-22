@@ -250,6 +250,17 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 self._send_html(200, render_run_log_page(run, bundle_dir=bdir))
                 return
 
+            if self.path.startswith("/api/v1/repo/branches"):
+                from sctest217.orchestrator.project_contract import list_repo_branches
+
+                q = parse_qs(urlparse(self.path).query)
+                url = (q.get("url") or [""])[0].strip()
+                if not url:
+                    projs = registry.list_projects()
+                    url = next((str(p.get("repo_url") or "").strip() for p in projs if p.get("repo_url")), "")
+                self._send_json(200, {"url": url, "branches": list_repo_branches(url)})
+                return
+
             if self.path == "/runs" or self.path.startswith("/runs?"):
                 q = parse_qs(urlparse(self.path).query)
                 clone_id = (q.get("clone") or [""])[0].strip()

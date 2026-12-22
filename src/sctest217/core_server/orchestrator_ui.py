@@ -623,7 +623,7 @@ def render_runs_page(
         <fieldset>
           <legend>Zdrojový kód a životní cyklus testu</legend>
           <div class="grid">
-            <label>Git repozitář projektu (volitelné, přepíše výchozí) <input name="repo_url" value="{html.escape(cl.get('repo_url', ''))}" placeholder="https://github.com/... nebo root@host:/path"></label>
+            <label>Git repozitář projektu (volitelné, přepíše výchozí) <input id="repo_url_input" name="repo_url" value="{html.escape(cl.get('repo_url', ''))}" placeholder="http://192.168.0.243:3000/mrichter/5gtestbed.git" onchange="refreshRepoBranches()" onblur="refreshRepoBranches()"></label>
             <label>Git větev / tag / SHA
               <input name="repo_ref" list="repo_ref_list" value="{html.escape(cl.get('repo_ref', ''))}" placeholder="master / decosis-full / tag / SHA" autocomplete="off">
               <datalist id="repo_ref_list">{''.join(f'<option value="{html.escape(b)}">' for b in _collect_repo_branches(projects, cl.get('repo_url', '')))}</datalist>
@@ -801,6 +801,23 @@ def render_runs_page(
       }} catch (e) {{}}
     }}
     {'setInterval(refreshActiveRunsOnly, 5000);' if has_active else ''}
+    async function refreshRepoBranches() {{
+      const inp = document.getElementById('repo_url_input');
+      const dl = document.getElementById('repo_ref_list');
+      if (!inp || !dl) return;
+      const url = (inp.value || '').trim();
+      try {{
+        const resp = await fetch('/api/v1/repo/branches?url=' + encodeURIComponent(url));
+        if (!resp.ok) return;
+        const data = await resp.json();
+        dl.innerHTML = '';
+        (data.branches || []).forEach(b => {{
+          const opt = document.createElement('option');
+          opt.value = b;
+          dl.appendChild(opt);
+        }});
+      }} catch (e) {{}}
+    }}
     async function checkPreflight() {{
       const f = new FormData(document.getElementById('runForm'));
       const payload = {{
