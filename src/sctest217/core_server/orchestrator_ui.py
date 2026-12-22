@@ -422,6 +422,11 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
             f"<a href='/runs?clone={rid_esc}' style='display:inline-block;margin-top:5px;padding:3px 7px;"
             f"background:#475569;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🔁 Zkopírovat / Opakovat</a>"
         )
+        grafana_btn = (
+            f"<a href='http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs?var-run_id={rid_esc}' "
+            f"target='_blank' style='display:inline-block;margin-top:5px;padding:3px 7px;"
+            f"background:#059669;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>📊 Otevřít v Grafaně</a>"
+        )
         log_page_link = (
             f"<a href='/runs/{rid_esc}/log' target='_blank' style='display:inline-block;margin-left:10px;font-size:0.8rem;color:#0284c7;text-decoration:none;'>↗ Otevřít log na nové stránce</a>"
         )
@@ -436,7 +441,7 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
         tm = _timing_summary(r)
         run_rows_list.append(
             f"<tr data-row-run='{rid_esc}'>"
-            f"<td><code>{rid_esc}</code>{parent_info}<br>{clone_btn}{stop_btn}</td>"
+            f"<td><code>{rid_esc}</code>{parent_info}<br>{grafana_btn}<br>{clone_btn}{stop_btn}</td>"
             f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])}) | úklid: {html.escape(r.get('teardown_policy', 'destroy_nodes'))}</small>{log_html}</td>"
             f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
             f"<td>{r['duration_planned_s']} s<br><small>start: {html.escape(tm['started_display'][:19])}<br>uplynulo: <span id='el-{rid_esc}'>{html.escape(tm['elapsed_display'])}</span><br>zbývá: <span id='rm-{rid_esc}'>{html.escape(tm['remaining_display'])}</span></small></td>"
