@@ -438,6 +438,7 @@ class TestRunOrchestrator:
         env["ANSIBLE_HOST_KEY_CHECKING"] = "False"
         env["ANSIBLE_STDOUT_CALLBACK"] = "default"
         env["ANSIBLE_NOCOLOR"] = "1"
+        env["ANSIBLE_SSH_RETRIES"] = "3"
         self._log(run_id, logs, f"Ansible [{label}]: {playbook_path.name}")
         log_file = bundle_dir / f"ansible_{label}.log"
         deadline = time.monotonic() + timeout_s
