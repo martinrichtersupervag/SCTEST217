@@ -19,6 +19,7 @@ from sctest217.config import settings
 from sctest217.core_server.orchestrator_ui import (
     render_config_page,
     render_run_log_page,
+    render_runs_history_page,
     render_runs_page,
     render_targets_page,
 )
@@ -233,6 +234,10 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         orchestrator_pubkey=pk,
                     ),
                 )
+                return
+
+            if self.path == "/runs/history" or self.path.startswith("/runs/history?"):
+                self._send_html(200, render_runs_history_page(registry.list_test_runs()))
                 return
 
             if self.path.startswith("/runs/") and self.path.endswith("/log"):

@@ -399,6 +399,76 @@ def render_run_log_page(
     </body></html>"""
 
 
+def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) -> str:
+    run_rows_list = []
+    for r in runs:
+        rid_esc = html.escape(r["run_id"])
+        stop_btn = (
+            f"<form method='POST' action='/ui/runs/{rid_esc}/stop' style='margin-top:5px;'>"
+            f"<button type='submit' class='small' style='background:#dc2626;'>⏹ Zastavit</button></form>"
+            if r["state"] in active_states
+            else ""
+        )
+        clone_btn = (
+            f"<a href='/runs?clone={rid_esc}' style='display:inline-block;margin-top:5px;padding:3px 7px;"
+            f"background:#475569;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🔁 Zkopírovat / Opakovat</a>"
+        )
+        log_page_link = (
+            f"<a href='/runs/{rid_esc}/log' target='_blank' style='display:inline-block;margin-left:10px;font-size:0.8rem;color:#0284c7;text-decoration:none;'>↗ Otevřít log na nové stránce</a>"
+        )
+        log_html = (
+            f"<div style='margin-top:4px;'>"
+            f"<details data-run-id='{rid_esc}' {'open' if r['state'] in active_states else ''} ontoggle='saveDetailState(this)'>"
+            f"<summary style='cursor:pointer;font-size:0.8rem;color:#2563eb;display:inline;'>Log běhu</summary>{log_page_link}"
+            f"<pre id='log-{rid_esc}' style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:5px;font-size:0.76rem;max-width:460px;overflow-x:auto;white-space:pre-wrap;'>{html.escape(r.get('log_excerpt') or '—')}</pre>"
+            f"</details></div>"
+        )
+        parent_info = f"<br><small>Kopie z: <code>{html.escape(r['parent_run_id'])}</code></small>" if r.get("parent_run_id") else ""
+        tm = _timing_summary(r)
+        run_rows_list.append(
+            f"<tr data-row-run='{rid_esc}'>"
+            f"<td><code>{rid_esc}</code>{parent_info}<br>{clone_btn}{stop_btn}</td>"
+            f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])}) | úklid: {html.escape(r.get('teardown_policy', 'destroy_nodes'))}</small>{log_html}</td>"
+            f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
+            f"<td>{r['duration_planned_s']} s<br><small>start: {html.escape(tm['started_display'][:19])}<br>uplynulo: <span id='el-{rid_esc}'>{html.escape(tm['elapsed_display'])}</span><br>zbývá: <span id='rm-{rid_esc}'>{html.escape(tm['remaining_display'])}</span></small></td>"
+            f"<td><span id='st-{rid_esc}' class='badge badge-{html.escape(r['state'])}'>{html.escape(r['state'])}</span></td>"
+            f"<td><span class='badge badge-{html.escape(r['compliance_verdict'] or 'QUEUED')}'>{html.escape(r['compliance_verdict'] or '—')}</span></td>"
+            f"<td><code>{html.escape(r['kadi_bronze_id'] or '—')}</code><br><small>Silver: <code>{html.escape(r['kadi_silver_id'] or '—')}</code></small></td>"
+            f"</tr>"
+        )
+    return "\n".join(run_rows_list) or "<tr><td colspan='7'>Zatím nebyly spuštěny žádné compliance testy.</td></tr>"
+
+
+def render_runs_history_page(runs: List[Dict[str, Any]]) -> str:
+    """Samostatná stránka s kompletní historií všech testovacích běhů (/runs/history)."""
+    active_states = {"QUEUED", "SCHEDULED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
+    rows = _build_run_rows_html(runs, active_states)
+    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
+    <title>Historie všech běhů – SCTEST217</title>
+    <style>{_BASE_STYLE}</style></head><body>
+    <h1>SCTEST217 – Kompletní historie testovacích běhů ({len(runs)})</h1>
+    <div class="nav">
+      <a href="/">← Přehled SCTEST217</a>
+      <a href="/runs">🚀 Orchestrátor testů</a>
+      <a href="/runs/history" class="active">📜 Všechny běhy ({len(runs)})</a>
+    </div>
+    <table>
+      <thead><tr><th>RUN ID / Akce</th><th>Test / Operátor / Slot</th><th>DDS &amp; 5G / PCAP</th><th>Délka</th><th>Stav</th><th>Compliance</th><th>Kadi4Mat (01-bronze)</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+    <script>
+    function saveDetailState(el) {{
+      try {{
+        const key = 'sctest_open_logs';
+        const map = JSON.parse(localStorage.getItem(key) || '{{}}');
+        map[el.dataset.runId] = el.open;
+        localStorage.setItem(key, JSON.stringify(map));
+      }} catch (e) {{}}
+    }}
+    </script>
+    </body></html>"""
+
+
 def render_runs_page(
     runs: List[Dict[str, Any]],
     targets: List[Dict[str, Any]],
@@ -439,47 +509,15 @@ def render_runs_page(
             for k, lbl in items
         )
 
-    active_states = {"QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
+    active_states = {"QUEUED", "SCHEDULED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
     has_active = any(r["state"] in active_states for r in runs)
     auto_refresh = ""
 
-    run_rows_list = []
-    for r in runs:
-        rid_esc = html.escape(r["run_id"])
-        stop_btn = (
-            f"<form method='POST' action='/ui/runs/{rid_esc}/stop' style='margin-top:5px;'>"
-            f"<button type='submit' class='small' style='background:#dc2626;'>⏹ Zastavit</button></form>"
-            if r["state"] in active_states
-            else ""
-        )
-        clone_btn = (
-            f"<a href='/runs?clone={rid_esc}' style='display:inline-block;margin-top:5px;padding:3px 7px;"
-            f"background:#475569;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🔁 Zkopírovat / Opakovat</a>"
-        )
-        log_page_link = (
-            f"<a href='/runs/{rid_esc}/log' target='_blank' style='display:inline-block;margin-left:10px;font-size:0.8rem;color:#0284c7;text-decoration:none;'>↗ Otevřít log na nové stránce</a>"
-        )
-        log_html = (
-            f"<div style='margin-top:4px;'>"
-            f"<details data-run-id='{rid_esc}' {'open' if r['state'] in active_states else ''} ontoggle='saveDetailState(this)'>"
-            f"<summary style='cursor:pointer;font-size:0.8rem;color:#2563eb;display:inline;'>Log běhu</summary>{log_page_link}"
-            f"<pre style='background:#0f172a;color:#e2e8f0;padding:8px;border-radius:5px;font-size:0.76rem;max-width:460px;overflow-x:auto;white-space:pre-wrap;'>{html.escape(r.get('log_excerpt') or '—')}</pre>"
-            f"</details></div>"
-        )
-        parent_info = f"<br><small>Kopie z: <code>{html.escape(r['parent_run_id'])}</code></small>" if r.get("parent_run_id") else ""
-        tm = _timing_summary(r)
-        run_rows_list.append(
-            f"<tr>"
-            f"<td><code>{rid_esc}</code>{parent_info}<br>{clone_btn}{stop_btn}</td>"
-            f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])}) | úklid: {html.escape(r.get('teardown_policy', 'destroy_nodes'))}</small>{log_html}</td>"
-            f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
-            f"<td>{r['duration_planned_s']} s<br><small>start: {html.escape(tm['started_display'][:19])}<br>uplynulo: {html.escape(tm['elapsed_display'])}<br>zbývá: {html.escape(tm['remaining_display'])}</small></td>"
-            f"<td><span class='badge badge-{html.escape(r['state'])}'>{html.escape(r['state'])}</span></td>"
-            f"<td><span class='badge badge-{html.escape(r['compliance_verdict'] or 'QUEUED')}'>{html.escape(r['compliance_verdict'] or '—')}</span></td>"
-            f"<td><code>{html.escape(r['kadi_bronze_id'] or '—')}</code><br><small>Silver: <code>{html.escape(r['kadi_silver_id'] or '—')}</code></small></td>"
-            f"</tr>"
-        )
-    run_rows = "\n".join(run_rows_list) or "<tr><td colspan='7'>Zatím nebyly spuštěny žádné compliance testy.</td></tr>"
+    # Na hlavní stránce /runs zobrazíme jen aktivní/plánované + max 5 posledních dokončených; celá historie je na /runs/history
+    active_runs = [r for r in runs if r["state"] in active_states]
+    recent_done = [r for r in runs if r["state"] not in active_states][:5]
+    visible_runs = active_runs + recent_done
+    run_rows = _build_run_rows_html(visible_runs, active_states)
 
     default_dur = int(cl.get("duration_planned_s", 60))
     dur_d, dur_rem = divmod(default_dur, 86400)
@@ -504,6 +542,7 @@ def render_runs_page(
       <a href="/config">⚙️ Konfigurace sestav &amp; sítí</a>
       <a href="/targets">🖥️ Registrované počítače &amp; SSH</a>
       <a href="/runs" class="active">🚀 Orchestrátor testů &amp; Compliance</a>
+      <a href="/runs/history" target="_blank" style="background:#475569;">📜 Všechny běhy ({len(runs)}) ↗</a>
     </div>
     {msg_html}
     <div class="card">
@@ -599,7 +638,7 @@ def render_runs_page(
       </form>
     </div>
 
-    <h2>Historie a stav testovacích běhů</h2>
+    <h2>Aktivní a poslední běhy <small style="font-weight:400;font-size:0.9rem;">(<a href="/runs/history" target="_blank">↗ Otevřít celou historii všech {len(runs)} běhů na nové stránce</a>)</small></h2>
     <table>
       <thead><tr><th>RUN ID / Akce</th><th>Test / Operátor / Slot</th><th>DDS &amp; 5G / PCAP</th><th>Délka</th><th>Stav</th><th>Compliance</th><th>Kadi4Mat (01-bronze)</th></tr></thead>
       <tbody>{run_rows}</tbody>
@@ -644,7 +683,42 @@ def render_runs_page(
         }});
       }} catch (e) {{}}
     }})();
-    {'setTimeout(() => {{ const ae = document.activeElement; if (!ae || (ae.tagName !== "INPUT" && ae.tagName !== "SELECT" && ae.tagName !== "TEXTAREA")) window.location.href = "/runs"; }}, 5000);' if has_active else ''}
+    function fmtDur(sec) {{
+      const s = Math.max(0, Math.floor(sec));
+      return String(Math.floor(s / 3600)).padStart(2, '0') + ':' + String(Math.floor((s % 3600) / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    }}
+    async function refreshActiveRunsOnly() {{
+      try {{
+        const resp = await fetch('/api/v1/runs');
+        if (!resp.ok) return;
+        const list = await resp.json();
+        const nowMs = Date.now();
+        list.forEach(r => {{
+          const stEl = document.getElementById('st-' + r.run_id);
+          if (stEl) {{
+            stEl.textContent = r.state;
+            stEl.className = 'badge badge-' + r.state;
+          }}
+          const logEl = document.getElementById('log-' + r.run_id);
+          if (logEl && r.log_excerpt) {{
+            logEl.textContent = r.log_excerpt;
+          }}
+          if (r.started_at) {{
+            const startMs = Date.parse(r.started_at);
+            if (!Number.isNaN(startMs)) {{
+              const endMs = (r.ended_at && r.state !== 'RUNNING') ? Date.parse(r.ended_at) : nowMs;
+              const elS = Math.max(0, (endMs - startMs) / 1000);
+              const rmS = Math.max(0, Number(r.duration_planned_s || 0) - elS);
+              const elNode = document.getElementById('el-' + r.run_id);
+              const rmNode = document.getElementById('rm-' + r.run_id);
+              if (elNode) elNode.textContent = fmtDur(elS);
+              if (rmNode) rmNode.textContent = fmtDur(rmS);
+            }}
+          }}
+        }});
+      }} catch (e) {{}}
+    }}
+    {'setInterval(refreshActiveRunsOnly, 5000);' if has_active else ''}
     async function checkPreflight() {{
       const f = new FormData(document.getElementById('runForm'));
       const payload = {{
