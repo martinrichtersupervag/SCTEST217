@@ -45,11 +45,25 @@ sctest217_core_containers:
     disk_gb: 20
     onboot: 1
     description: "SCTEST217 Monitoring CT 313 - Centralized Prometheus (:9090) & Grafana (:3000) Digital Shadow"
+  - ctid: 314
+    hostname: "sctest217-git"
+    storage: "local-lvm"
+    ostemplate: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+    ip: "192.168.0.243"
+    cidr: "192.168.0.243/24"
+    cores: 1
+    memory: 512
+    swap: 512
+    disk_gb: 10
+    onboot: 1
+    description: "SCTEST217 Git CT 314 - Lightweight Forgejo Git Server (:3000) for Offline Testbed Repos"
 
 # Síťové adresy a porty sdíleného jádra
 kadi_ip: "192.168.0.240"
 core_ip: "192.168.0.241"
 monitoring_ip: "192.168.0.242"
+git_ip: "192.168.0.243"
+git_port: 3000
 
 kadi_port: 80
 zenodo_sandbox_port: 8095

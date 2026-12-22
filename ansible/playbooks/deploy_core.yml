@@ -42,3 +42,10 @@
   tags: [monitoring, grafana, prometheus]
   roles:
     - role: monitoring
+
+- name: "6. Nasazení lehkého Git serveru Forgejo (:3000) na CT 314"
+  hosts: sctest217_git_nodes
+  become: true
+  tags: [git, forgejo]
+  roles:
+    - role: forgejo

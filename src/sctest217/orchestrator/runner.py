@@ -506,6 +506,19 @@ class TestRunOrchestrator:
                     raise RuntimeError(
                         "Projekt nemá nakonfigurovaný testbed.yml kontrakt (ani repo_url s testbed.yml)."
                     )
+                # Přibalit lehký snapshot zdrojových kódů (bez .git historie) do 01-bronze pro 100% reprodukovatelnost
+                snap_archive = bundle_dir / "source_snapshot.tar.gz"
+                try:
+                    if (repo_path / ".git").exists():
+                        subprocess.run(
+                            ["git", "-C", str(repo_path), "archive", "--format=tar.gz", "-o", str(snap_archive), "HEAD"],
+                            check=True,
+                            capture_output=True,
+                            timeout=30,
+                        )
+                        self._log(run_id, logs, f"Zdrojový snapshot uložen ({snap_archive.name}, {snap_archive.stat().st_size} B).")
+                except Exception as exc:
+                    self._log(run_id, logs, f"Source snapshot varování: {exc}")
                 pb = contract["entry_playbooks"]
                 self._run_playbook(run_id, "provision", repo_path / pb["provision"], inv_path, vars_path, logs, bundle_dir, timeout_s=600)
 

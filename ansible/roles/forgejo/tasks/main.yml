@@ -1,0 +1,115 @@
+---
+# Lehký lokální Git server Forgejo (CT 314: sctest217-git, 192.168.0.243:3000)
+# Nízko-paměťová náhrada GitLabu (~60 MB RAM) pro offline repozitáře testbedů.
+- name: "Instalace závislostí (git, curl, ca-certificates)"
+  ansible.builtin.apt:
+    name:
+      - git
+      - curl
+      - ca-certificates
+      - sqlite3
+    state: present
+    update_cache: true
+
+- name: "Vytvoření systémového uživatele git pro Forgejo"
+  ansible.builtin.user:
+    name: git
+    comment: "Forgejo Git Server"
+    shell: /bin/bash
+    home: /var/lib/forgejo
+    system: true
+    create_home: true
+
+- name: "Vytvoření adresářové struktury Forgejo"
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/forgejo/custom, owner: git, group: git, mode: "0750" }
+    - { path: /var/lib/forgejo/data, owner: git, group: git, mode: "0750" }
+    - { path: /var/lib/forgejo/log, owner: git, group: git, mode: "0750" }
+    - { path: /etc/forgejo, owner: root, group: git, mode: "0770" }
+
+- name: "Stažení binárky Forgejo (linux-amd64)"
+  ansible.builtin.get_url:
+    url: "https://codeberg.org/forgejo/forgejo/releases/download/v{{ forgejo_version | default('10.0.3') }}/forgejo-{{ forgejo_version | default('10.0.3') }}-linux-amd64"
+    dest: /usr/local/bin/forgejo
+    mode: "0755"
+    timeout: 120
+
+- name: "Konfigurace /etc/forgejo/app.ini (SQLite, HTTP :3000)"
+  ansible.builtin.copy:
+    dest: /etc/forgejo/app.ini
+    owner: root
+    group: git
+    mode: "0640"
+    content: |
+      APP_NAME = SCTEST217 Git (Forgejo)
+      RUN_USER = git
+      RUN_MODE = prod
+
+      [database]
+      DB_TYPE = sqlite3
+      PATH = /var/lib/forgejo/data/forgejo.db
+
+      [repository]
+      ROOT = /var/lib/forgejo/data/forgejo-repositories
+
+      [server]
+      HTTP_ADDR = 0.0.0.0
+      HTTP_PORT = 3000
+      DOMAIN = {{ git_ip | default('192.168.0.243') }}
+      ROOT_URL = http://{{ git_ip | default('192.168.0.243') }}:3000/
+      DISABLE_SSH = false
+      SSH_PORT = 22
+      OFFLINE_MODE = true
+
+      [security]
+      INSTALL_LOCK = false
+
+      [service]
+      DISABLE_REGISTRATION = false
+
+      [log]
+      ROOT_PATH = /var/lib/forgejo/log
+      MODE = console, file
+
+- name: "Vytvoření systemd služby forgejo.service"
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/forgejo.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Forgejo Lightweight Git Server (SCTEST217)
+      After=network.target
+
+      [Service]
+      Type=simple
+      User=git
+      Group=git
+      WorkingDirectory=/var/lib/forgejo
+      ExecStart=/usr/local/bin/forgejo web --config /etc/forgejo/app.ini
+      Environment=USER=git HOME=/var/lib/forgejo FORGEJO_WORK_DIR=/var/lib/forgejo
+      Restart=always
+      RestartSec=3
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: "Spuštění a povolení služby forgejo"
+  ansible.builtin.systemd:
+    name: forgejo
+    state: restarted
+    enabled: true
+    daemon_reload: true
+
+- name: "Čekání na dostupnost Forgejo (:3000)"
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: 3000
+    state: started
+    delay: 2
+    timeout: 60
