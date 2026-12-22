@@ -1,0 +1,209 @@
+---
+# Centralizovaný ISO 23247 Digital Shadow monitoring (CT 313: sctest217-monitoring)
+#   Prometheus TSDB (:9090) s dynamickými file_sd_configs (/etc/prometheus/targets/*.json)
+#   Grafana (:3000) s předkonfigurovaným dashboardem a filtrem podle run_id
+- name: "Instalace Prometheus a Grafana na sctest217-monitoring (CT 313)"
+  ansible.builtin.shell: |
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends curl gnupg apt-transport-https prometheus
+    if ! command -v grafana-server >/dev/null 2>&1; then
+      mkdir -p /etc/apt/keyrings
+      curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/grafana.gpg
+      echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
+      apt-get update -qq
+      apt-get install -y -qq --no-install-recommends grafana
+    fi
+  changed_when: false
+
+- name: "Vytvoření adresáře /etc/prometheus/targets pro dynamické file_sd_configs"
+  ansible.builtin.file:
+    path: /etc/prometheus/targets
+    state: directory
+    mode: "0755"
+
+- name: "Konfigurace Prometheus s file_sd_configs a retencí 30 dní"
+  ansible.builtin.copy:
+    dest: /etc/prometheus/prometheus.yml
+    mode: "0644"
+    content: |
+      global:
+        scrape_interval: 2s
+        evaluation_interval: 2s
+
+      scrape_configs:
+        - job_name: "prometheus_self"
+          static_configs:
+            - targets: ["127.0.0.1:9090"]
+              labels:
+                node: "sctest217-monitoring"
+
+        - job_name: "sctest217_dynamic_runs"
+          honor_labels: true
+          file_sd_configs:
+            - files:
+                - "/etc/prometheus/targets/*.json"
+              refresh_interval: 5s
+
+- name: "Nastavení retence Prometheus TSDB (30d) a lookback-delta"
+  ansible.builtin.copy:
+    dest: /etc/default/prometheus
+    mode: "0644"
+    content: |
+      ARGS="--storage.tsdb.retention.time=30d --query.lookback-delta=2h --web.listen-address=0.0.0.0:9090"
+
+- name: "Vytvoření provisioning adresářů Grafany"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/grafana/provisioning/datasources
+    - /etc/grafana/provisioning/dashboards
+    - /var/lib/grafana/dashboards
+
+- name: "Konfigurace Prometheus datasource v Grafaně"
+  ansible.builtin.copy:
+    dest: /etc/grafana/provisioning/datasources/prometheus.yaml
+    mode: "0644"
+    content: |
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          uid: prometheus
+          access: proxy
+          url: http://127.0.0.1:9090
+          isDefault: true
+
+- name: "Konfigurace dashboard provideru v Grafaně"
+  ansible.builtin.copy:
+    dest: /etc/grafana/provisioning/dashboards/default.yaml
+    mode: "0644"
+    content: |
+      apiVersion: 1
+      providers:
+        - name: "sctest217"
+          orgId: 1
+          folder: ""
+          type: file
+          disableDeletion: false
+          updateIntervalSeconds: 10
+          options:
+            path: /var/lib/grafana/dashboards
+
+- name: "Nasazení výchozího Grafana dashboardu s filtrem run_id (Digital Shadow Runs)"
+  ansible.builtin.copy:
+    dest: /var/lib/grafana/dashboards/sctest217_runs.json
+    mode: "0644"
+    content: |
+      {% raw %}
+      {
+        "uid": "sctest217_runs",
+        "title": "SCTEST217 Digital Shadow Runs",
+        "tags": ["sctest217", "digital-shadow", "dds"],
+        "timezone": "browser",
+        "refresh": "5s",
+        "schemaVersion": 39,
+        "templating": {
+          "list": [
+            {
+              "name": "run_id",
+              "label": "RUN ID",
+              "type": "query",
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "query": "label_values(run_id)",
+              "refresh": 2,
+              "includeAll": true,
+              "multi": false,
+              "current": { "text": "All", "value": "$__all" }
+            }
+          ]
+        },
+        "panels": [
+          {
+            "id": 1,
+            "type": "stat",
+            "title": "DDS Isolation Guard (1 = aktivní)",
+            "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max(dds_isolation_guard_active{run_id=~\"$run_id\"})", "refId": "A" }
+            ]
+          },
+          {
+            "id": 2,
+            "type": "stat",
+            "title": "Úniky RTPS na vmbr0 (musí být 0)",
+            "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max(dds_external_rtps_observed_total{run_id=~\"$run_id\"})", "refId": "A" }
+            ]
+          },
+          {
+            "id": 3,
+            "type": "stat",
+            "title": "Režim izolace (1 = strict)",
+            "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max(dds_isolation_mode_strict{run_id=~\"$run_id\"})", "refId": "A" }
+            ]
+          },
+          {
+            "id": 4,
+            "type": "stat",
+            "title": "Blokované pokusy (DROP)",
+            "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max(dds_leak_blocked_total{run_id=~\"$run_id\"})", "refId": "A" }
+            ]
+          },
+          {
+            "id": 5,
+            "type": "timeseries",
+            "title": "Průběh izolace a blokovaných pokusů v čase",
+            "gridPos": { "h": 9, "w": 24, "x": 0, "y": 5 },
+            "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "targets": [
+              { "expr": "max by (run_id) (dds_leak_blocked_total{run_id=~\"$run_id\"})", "legendFormat": "blocked {{run_id}}", "refId": "A" },
+              { "expr": "max by (run_id) (dds_external_rtps_observed_total{run_id=~\"$run_id\"})", "legendFormat": "leaks {{run_id}}", "refId": "B" }
+            ]
+          }
+        ]
+      }
+      {% endraw %}
+
+- name: "Povolení anonymního přístupu a světlého motivu v Grafaně"
+  ansible.builtin.lineinfile:
+    path: /etc/grafana/grafana.ini
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: '^[; ]*enabled = (true|false)', line: 'enabled = true' }
+    - { regexp: '^[; ]*org_role = (Viewer|Editor|Admin)', line: 'org_role = Admin' }
+    - { regexp: '^[; ]*default_theme = (dark|light|system)', line: 'default_theme = light' }
+
+- name: "Restart a povolení služeb Prometheus a Grafana"
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+    enabled: true
+    daemon_reload: true
+  loop:
+    - prometheus
+    - grafana-server
+
+- name: "Čekání na dostupnost Prometheus (:9090) a Grafana (:3000)"
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ item }}"
+    state: started
+    delay: 2
+    timeout: 60
+  loop:
+    - 9090
+    - 3000

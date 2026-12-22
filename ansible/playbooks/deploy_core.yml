@@ -35,3 +35,10 @@
   tags: [core]
   roles:
     - role: sctest217_core
+
+- name: "5. Nasazení centralizovaného monitoringu (Prometheus :9090 + Grafana :3000) na CT 313"
+  hosts: sctest217_monitoring_nodes
+  become: true
+  tags: [monitoring, grafana, prometheus]
+  roles:
+    - role: monitoring

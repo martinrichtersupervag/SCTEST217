@@ -161,6 +161,7 @@ class ProjectRegistry:
                 ("test_runs", "parent_run_id", "TEXT DEFAULT ''"),
                 ("test_runs", "project_params_json", "TEXT DEFAULT '{}'"),
                 ("test_runs", "scheduled_at", "TEXT DEFAULT ''"),
+                ("test_runs", "measuring_started_at", "TEXT DEFAULT ''"),
             ]
             for table, col, ddl in migrations:
                 existing = {
@@ -648,6 +649,7 @@ class ProjectRegistry:
             "compliance_verdict",
             "log_excerpt",
             "started_at",
+            "measuring_started_at",
             "ended_at",
             "preflight_json",
         }

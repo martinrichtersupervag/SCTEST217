@@ -59,6 +59,7 @@
     Environment="SCTEST217_STATE_DB={{ sctest217_data_dir }}/sctest217_registry.sqlite3"
     Environment="SCTEST217_RUNS_DIR={{ sctest217_data_dir }}/runs"
     Environment="SCTEST217_SSH_DIR=/root/.ssh"
+    Environment="SCTEST217_MONITORING_HOST={{ monitoring_ip | default('192.168.0.242') }}"
     ExecStart={{ sctest217_base_dir }}/.venv/bin/python -m sctest217.core_server.app
     Restart=always
     RestartSec=3

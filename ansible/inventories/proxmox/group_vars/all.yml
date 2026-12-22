@@ -33,10 +33,23 @@ sctest217_core_containers:
     disk_gb: 25
     onboot: 1
     description: "SCTEST217 Core CT 312 - Multi-Project Registry, Web Dashboard (:8501) & RO-Crate"
+  - ctid: 313
+    hostname: "sctest217-monitoring"
+    storage: "local-lvm"
+    ostemplate: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+    ip: "192.168.0.242"
+    cidr: "192.168.0.242/24"
+    cores: 1
+    memory: 1536
+    swap: 1024
+    disk_gb: 20
+    onboot: 1
+    description: "SCTEST217 Monitoring CT 313 - Centralized Prometheus (:9090) & Grafana (:3000) Digital Shadow"
 
 # Síťové adresy a porty sdíleného jádra
 kadi_ip: "192.168.0.240"
 core_ip: "192.168.0.241"
+monitoring_ip: "192.168.0.242"
 
 kadi_port: 80
 zenodo_sandbox_port: 8095

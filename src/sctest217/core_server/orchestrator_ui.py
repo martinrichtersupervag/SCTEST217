@@ -268,19 +268,22 @@ def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:
         return f"{h:02d}:{m:02d}:{s:02d}"
 
     started_iso = run.get("started_at") or ""
+    measuring_iso = run.get("measuring_started_at") or ""
     ended_iso = run.get("ended_at") or ""
     planned_s = int(run.get("duration_planned_s") or 0)
-    active_states = {"QUEUED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
+    active_states = {"QUEUED", "SCHEDULED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
     is_active = run.get("state") in active_states
+    is_running = run.get("state") == "RUNNING"
 
     elapsed_s = 0.0
     remaining_s = float(planned_s)
     eta_iso = ""
     pct = 0.0
 
-    if started_iso:
+    # Odpočet času běží AŽ od okamžiku vstupu do stavu RUNNING (režie předtím je mimo měřený čas)
+    if measuring_iso:
         try:
-            st = datetime.fromisoformat(started_iso.replace("Z", "+00:00"))
+            st = datetime.fromisoformat(measuring_iso.replace("Z", "+00:00"))
             now = datetime.now(timezone.utc)
             if ended_iso and not is_active:
                 en = datetime.fromisoformat(ended_iso.replace("Z", "+00:00"))
@@ -295,10 +298,14 @@ def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:
                 pct = min(100.0, round((elapsed_s / planned_s) * 100.0, 1)) if planned_s > 0 else 0.0
         except Exception:
             pass
+    elif ended_iso and not is_active:
+        elapsed_s = float(run.get("duration_actual_s") or 0.0)
+        remaining_s = 0.0
+        pct = 100.0
 
     return {
-        "started_display": _fmt_dt(started_iso),
-        "ended_display": _fmt_dt(ended_iso) if ended_iso else ("—" if not eta_iso else f"≈ {_fmt_dt(eta_iso)}"),
+        "started_display": _fmt_dt(measuring_iso or started_iso),
+        "ended_display": _fmt_dt(ended_iso) if ended_iso else ("čeká na RUNNING" if not eta_iso else f"≈ {_fmt_dt(eta_iso)}"),
         "end_label": "Konec" if ended_iso else "Odhadovaný konec (ETA)",
         "elapsed_display": _fmt_dur(elapsed_s),
         "remaining_display": _fmt_dur(remaining_s),
@@ -306,6 +313,7 @@ def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:
         "elapsed_s": int(elapsed_s),
         "pct": pct,
         "is_active": is_active,
+        "is_running": is_running,
     }
 
 
@@ -364,6 +372,7 @@ def render_run_log_page(
     <h1>Log běhu: <code>{rid}</code></h1>
     <div class="nav">
       <a href="/runs">← Zpět na seznam běhů</a>
+      <a href="http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs?var-run_id={rid}" target="_blank" style="background:#059669;">📊 Otevřít v Grafaně</a>
       <a href="/runs?clone={rid}" style="background:#475569;">🔁 Zkopírovat / Opakovat</a>
       <a href="/api/v1/runs/{rid}" target="_blank">JSON API</a>
     </div>
@@ -387,7 +396,7 @@ def render_run_log_page(
       <div style="background:#e2e8f0;border-radius:999px;height:10px;margin:0.65rem 0;overflow:hidden;">
         <div style="background:#2563eb;height:100%;width:{tm['pct']}%;"></div>
       </div>
-      {'<script>(function(){let el=' + str(tm['elapsed_s']) + ',rm=' + str(tm['remaining_s']) + ';const f=s=>{s=Math.max(0,Math.floor(s));const h=String(Math.floor(s/3600)).padStart(2,"0"),m=String(Math.floor((s%3600)/60)).padStart(2,"0"),x=String(s%60).padStart(2,"0");return h+":"+m+":"+x;};setInterval(()=>{el++;if(rm>0)rm--;const e1=document.getElementById("elapsedTxt"),r1=document.getElementById("remainTxt");if(e1)e1.textContent=f(el);if(r1)r1.textContent=f(rm);},1000);})();</script>' if is_active else ''}
+      {'<script>(function(){let el=' + str(tm['elapsed_s']) + ',rm=' + str(tm['remaining_s']) + ';const f=s=>{s=Math.max(0,Math.floor(s));const h=String(Math.floor(s/3600)).padStart(2,"0"),m=String(Math.floor((s%3600)/60)).padStart(2,"0"),x=String(s%60).padStart(2,"0");return h+":"+m+":"+x;};setInterval(()=>{el++;if(rm>0)rm--;const e1=document.getElementById("elapsedTxt"),r1=document.getElementById("remainTxt");if(e1)e1.textContent=f(el);if(r1)r1.textContent=f(rm);},1000);})();</script>' if tm['is_running'] else ''}
       <div style="margin-top:0.6rem;display:flex;gap:14px;align-items:center;">
         <button type="button" class="small secondary" onclick="location.reload()">↻ Obnovit nyní</button>
         {refresh_controls}
@@ -703,8 +712,8 @@ def render_runs_page(
           if (logEl && r.log_excerpt) {{
             logEl.textContent = r.log_excerpt;
           }}
-          if (r.started_at) {{
-            const startMs = Date.parse(r.started_at);
+          if (r.measuring_started_at) {{
+            const startMs = Date.parse(r.measuring_started_at);
             if (!Number.isNaN(startMs)) {{
               const endMs = (r.ended_at && r.state !== 'RUNNING') ? Date.parse(r.ended_at) : nowMs;
               const elS = Math.max(0, (endMs - startMs) / 1000);
@@ -714,6 +723,11 @@ def render_runs_page(
               if (elNode) elNode.textContent = fmtDur(elS);
               if (rmNode) rmNode.textContent = fmtDur(rmS);
             }}
+          }} else {{
+            const elNode = document.getElementById('el-' + r.run_id);
+            const rmNode = document.getElementById('rm-' + r.run_id);
+            if (elNode) elNode.textContent = '00:00:00';
+            if (rmNode) rmNode.textContent = fmtDur(Number(r.duration_planned_s || 0));
           }}
         }});
       }} catch (e) {{}}

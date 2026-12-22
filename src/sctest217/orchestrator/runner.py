@@ -516,8 +516,14 @@ class TestRunOrchestrator:
             self.registry.update_test_run(run_id, state="ISOLATING")
             self._log(run_id, logs, f"Izolace {run_rec['bridge_name']} uzamčena v režimu strict.")
 
-            # 4. RUNNING
-            self.registry.update_test_run(run_id, state="RUNNING")
+            # 4. RUNNING (teprve zde začíná odpočet měřeného času!)
+            self.registry.update_test_run(
+                run_id,
+                state="RUNNING",
+                measuring_started_at=datetime.now(timezone.utc).isoformat(),
+            )
+            if not self.dry_run:
+                self._sync_prometheus_target(run_rec, resolved_topology, active=True, logs=logs)
             if self.dry_run:
                 self._generate_dry_run_artifacts(bundle_dir, run_id, run_rec)
             else:
@@ -603,6 +609,8 @@ class TestRunOrchestrator:
 
             # 8. CLEANING_UP (dle teardown_policy)
             self.registry.update_test_run(run_id, state="CLEANING_UP")
+            if not self.dry_run:
+                self._sync_prometheus_target(run_rec, resolved_topology, active=False, logs=logs)
             if not self.dry_run and repo_path and contract:
                 pb = contract["entry_playbooks"]
                 self._run_playbook(run_id, "teardown", repo_path / pb["teardown"], inv_path, vars_path, logs, bundle_dir, timeout_s=300)
@@ -625,6 +633,60 @@ class TestRunOrchestrator:
         finally:
             with self._lock:
                 self._stop_events.pop(run_id, None)
+
+    def _sync_prometheus_target(
+        self,
+        run_rec: Dict[str, Any],
+        resolved_topology: List[Dict[str, Any]],
+        active: bool,
+        logs: List[str],
+    ) -> None:
+        """Zaregistruje nebo odregistruje file_sd target v centralizovaném Prometheu (CT 313)."""
+        mon_host = os.environ.get("SCTEST217_MONITORING_HOST", "192.168.0.242")
+        rid = run_rec["run_id"]
+        target_file = f"/etc/prometheus/targets/{rid}.json"
+        try:
+            kp = ensure_orchestrator_keypair()
+            ssh_base = [
+                "ssh",
+                "-i",
+                kp["private_key_path"],
+                "-o",
+                "StrictHostKeyChecking=no",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=4",
+                f"root@{mon_host}",
+            ]
+            if not active:
+                subprocess.run(ssh_base + [f"rm -f {target_file}"], capture_output=True, timeout=8)
+                return
+            pve_ip = next((n["mgmt_ip"] for n in resolved_topology if n.get("is_lxc") and n.get("mgmt_ip")), "")
+            if not pve_ip:
+                return
+            payload = [
+                {
+                    "targets": [f"{pve_ip}:9105"],
+                    "labels": {
+                        "run_id": rid,
+                        "project_id": str(run_rec["project_id"]),
+                        "site_profile": str(run_rec["site_profile"]),
+                        "dds_vendor": str(run_rec["dds_vendor"]),
+                        "job": "dds_isolation_guard",
+                    },
+                }
+            ]
+            subprocess.run(
+                ssh_base + [f"mkdir -p /etc/prometheus/targets && cat > {target_file}"],
+                input=json.dumps(payload, indent=2),
+                text=True,
+                capture_output=True,
+                timeout=8,
+            )
+            self._log(rid, logs, f"Prometheus target zaregistrován na {mon_host} ({target_file}).")
+        except Exception as exc:
+            self._log(rid, logs, f"Prometheus file_sd přeskočen: {exc}")
 
     def _upload_bronze_to_kadi(
         self,
