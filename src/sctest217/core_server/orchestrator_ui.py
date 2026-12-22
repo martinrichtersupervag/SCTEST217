@@ -449,7 +449,7 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
             f"background:#475569;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🔁 Zkopírovat / Opakovat</a>"
         )
         grafana_btn = (
-            f"<a href='{_grafana_url(r)}' "
+            f"<a id='gf-{rid_esc}' href='{_grafana_url(r)}' "
             f"target='_blank' style='display:inline-block;margin-top:5px;padding:3px 7px;"
             f"background:#059669;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>📊 Otevřít v Grafaně</a>"
         )
@@ -785,6 +785,15 @@ def render_runs_page(
           if (r.state === 'COMPLETED' || r.state === 'FAILED') {{
             const stopEl = document.getElementById('stop-' + r.run_id);
             if (stopEl) stopEl.style.display = 'none';
+            const gfEl = document.getElementById('gf-' + r.run_id);
+            const sIso = r.measuring_started_at || r.started_at;
+            if (gfEl && sIso && r.ended_at) {{
+              const fMs = Date.parse(sIso) - 30000;
+              const tMs = Date.parse(r.ended_at) + 30000;
+              if (!Number.isNaN(fMs) && !Number.isNaN(tMs)) {{
+                gfEl.href = 'http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs?var-run_id=' + encodeURIComponent(r.run_id) + '&from=' + Math.floor(fMs) + '&to=' + Math.floor(tMs);
+              }}
+            }}
           }}
           const logEl = document.getElementById('log-' + r.run_id);
           if (logEl && r.log_excerpt) {{
