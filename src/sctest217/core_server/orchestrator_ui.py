@@ -609,6 +609,9 @@ def render_runs_page(
             <label>Chování po skončení testu
               <select name="teardown_policy">{_sel_opts(list(TEARDOWN_LABELS.items()), cl.get('teardown_policy', 'destroy_nodes'))}</select>
             </label>
+            <label style="grid-column:1 / -1;">Popis / záměr testu (OME – uloží se do hlavičky Kadi4Mat a RO-Crate)
+              <input name="description" value="{html.escape(str(cl.get('description', '')))}" placeholder="např. Ověření QoS RELIABLE/TRANSIENT_LOCAL na 5QI 82 URLLC pro ISO 23247 Digital Shadow">
+            </label>
           </div>
         </fieldset>
         <fieldset>

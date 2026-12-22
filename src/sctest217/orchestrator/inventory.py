@@ -161,6 +161,8 @@ def build_run_manifest(
     preflight: Dict[str, Any],
     repos_snapshot: List[Dict[str, Any]],
     dds_external_rtps_observed_total: int = 0,
+    clock_source: str = "host_monotonic_utc",
+    time_sync_offset_ms: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Sestaví kompletní zmrazený manifest běhu pro archivaci do Kadi4Mat (01-bronze)."""
     pcap_mode = str(run_record.get("pcap_mode", "headers_only"))
@@ -187,8 +189,8 @@ def build_run_manifest(
         "isolation_mode": "strict",
         "dds_external_rtps_observed_total": int(dds_external_rtps_observed_total),
         "data_quality": {
-            "clock_source": "host_monotonic_utc",
-            "time_sync_offset_ms": None,
+            "clock_source": clock_source,
+            "time_sync_offset_ms": time_sync_offset_ms,
             "pcap_mode": pcap_mode,
             "pcap_bpf_filter": pcap_bpf,
             "pcap_snaplen": 256 if pcap_mode == "headers_only" else 0,

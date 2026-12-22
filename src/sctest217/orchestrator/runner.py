@@ -539,9 +539,15 @@ class TestRunOrchestrator:
                 self._run_playbook(run_id, "collect", repo_path / pb["collect"], inv_path, vars_path, logs, bundle_dir, timeout_s=300)
 
             iso_file = bundle_dir / "isolation_audit.json"
+            clock_source = "host_monotonic_utc"
+            time_sync_offset_ms: Optional[float] = None
             if iso_file.exists():
                 try:
-                    external_leaks = int(json.loads(iso_file.read_text(encoding="utf-8")).get("dds_external_rtps_observed_total", 0))
+                    iso_data = json.loads(iso_file.read_text(encoding="utf-8"))
+                    external_leaks = int(iso_data.get("dds_external_rtps_observed_total", 0))
+                    clock_source = str(iso_data.get("clock_source") or "host_monotonic_utc")
+                    if iso_data.get("time_sync_offset_ms") is not None:
+                        time_sync_offset_ms = float(iso_data["time_sync_offset_ms"])
                 except Exception:
                     external_leaks = 0
 
@@ -556,6 +562,8 @@ class TestRunOrchestrator:
                 preflight=preflight,
                 repos_snapshot=repos_snapshot,
                 dds_external_rtps_observed_total=external_leaks,
+                clock_source=clock_source,
+                time_sync_offset_ms=time_sync_offset_ms,
             )
             manifest["teardown_policy"] = policy
             manifest["parent_run_id"] = run_rec.get("parent_run_id", "")
@@ -598,7 +606,8 @@ class TestRunOrchestrator:
             self.registry.update_test_run(run_id, state="ANALYZING")
             eval_res = evaluate_compliance_bundle(bundle_dir)
             verdict = eval_res["report"]["verdict"]
-            silver_id = f"{bronze_id}-compliance"
+            # Kadi4Mat omezuje identifier na 50 znaků – zkrácená přípona '-silv' se nikdy neořízne
+            silver_id = f"{bronze_id}-silv"[:50]
             if not self.dry_run:
                 self._upload_silver_to_kadi(run_rec, eval_res, bronze_id, silver_id, logs)
             self.registry.update_test_run(
