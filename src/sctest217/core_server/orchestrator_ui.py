@@ -464,12 +464,19 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
             f"</details></div>"
         )
         parent_info = f"<br><small>Kopie z: <code>{html.escape(r['parent_run_id'])}</code></small>" if r.get("parent_run_id") else ""
+        desc_html = (
+            f"<div style='font-size:0.77rem;color:#334155;margin:3px 0;max-width:460px;'>{html.escape(str(r['description']))}</div>"
+            if r.get("description")
+            else ""
+        )
+        q_exp = r.get("qos_expected") or {}
+        qos_txt = f"{q_exp.get('reliability', 'RELIABLE')} / {q_exp.get('durability', 'TRANSIENT_LOCAL')}"
         tm = _timing_summary(r)
         run_rows_list.append(
             f"<tr data-row-run='{rid_esc}'>"
             f"<td><code>{rid_esc}</code>{parent_info}<br>{grafana_btn}<br>{clone_btn}{stop_btn}</td>"
-            f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])}) | úklid: {html.escape(r.get('teardown_policy', 'destroy_nodes'))}</small>{log_html}</td>"
-            f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
+            f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])}) | větev: <code>{html.escape(r.get('repo_ref') or 'default')}</code> | úklid: {html.escape(r.get('teardown_policy', 'destroy_nodes'))}</small>{desc_html}{log_html}</td>"
+            f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])}<br>QoS: <code>{html.escape(qos_txt)}</code><br>PCAP: {html.escape(r['pcap_mode'])}</small></td>"
             f"<td>{r['duration_planned_s']} s<br><small>start: {html.escape(tm['started_display'][:19])}<br>uplynulo: <span id='el-{rid_esc}'>{html.escape(tm['elapsed_display'])}</span><br>zbývá: <span id='rm-{rid_esc}'>{html.escape(tm['remaining_display'])}</span></small></td>"
             f"<td><span id='st-{rid_esc}' class='badge badge-{html.escape(r['state'])}'>{html.escape(r['state'])}</span></td>"
             f"<td><span id='cv-{rid_esc}' class='badge badge-{html.escape(r['compliance_verdict'] or 'QUEUED')}'>{html.escape(r['compliance_verdict'] or '—')}</span></td>"
