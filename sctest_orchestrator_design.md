@@ -69,3 +69,65 @@ Orchestrátor volá každý playbook s jednotným rozhraním: `-i <run_dir>/inve
 - **`01-bronze` (neměnná surová data):** kompletní hlavička (`run_id`, operátor, prostředí, topologie a HW parametry uzlů, kapacitní preflight, git commit SHA projektu, DDS vendor, 5G profil, PCAP režim, `teardown_policy`, `parent_run_id`, počet RTPS úniků) + surové artefakty (`run_manifest.json`, `inventory.ini`, `run_vars.json`, `ansible_*.log`, `dds_qos_audit.jsonl`, `telemetry_raw.jsonl`, `traffic.pcap`, `isolation_audit.json`, `SHA256SUMS.txt`).
 - **`02-silver` (automatická i ruční analýza, vazba `is_derived_from`):** `compliance_report.json` + `.html` (`PASS` / `WARN` / `FAIL`).
 - **`03-gold` (certifikace & publikace):** RO-Crate balíček s DOI v lokálním Zenodo Sandboxu.
+
+---
+
+## 6. Centralizovaný monitoring jako **ISO 23247 Digital Shadow** (jednosměrné digitální dvojče)
+
+Monitoring (`Prometheus` + `Grafana`) je vyčleněn z efemérního `monitor-node` do permanentního kontejneru **`CT 313` (`sctest217-monitoring`, `192.168.0.242`)** v rámci deploymentu `SCTEST217`. Během fáze měření (`RUNNING`) funguje vazba `Testbed → Digital Shadow` **přísně jednosměrně** (bez možnosti zasahovat do testovaných uzlů – nulový Heisenbergův efekt a `0` RTPS úniků).
+
+- **Observable Element (OME):** fyzické i virtualizované uzly (Proxmox LXC sloty, Raspberry Pi, Banana Pi, 5G/OpenWrt).
+- **Data Collection Entity (DCDE):** pasivní **MikroTik SPAN (port mirroring)** bez IP adresy na zrcadlovém portu + `DDS_ISOLATION_GUARD` (`strict`) + lehké exportery (`node_exporter :9100`, `dds_discovery_exporter :9106`, `dds_isolation_exporter :9105`) čtené jednosměrným PULL.
+- **Core Entity (CE / Digital Shadow):** `CT 311` (Kadi4Mat), `CT 312` (`sctest217-core`, zapisuje dynamické Prometheus `file_sd_configs` targety per `run_id`), `CT 313` (Prometheus TSDB + pasivní PCAP/RTPS sonda).
+- **User Entity (UE):** Grafana (`:3000`) s filtrem podle **`run_id`** (data zůstanou dostupná i po smazání LXC slotu), `/runs/<run_id>/log` a JupyterLab.
+
+*(Pozn.: v `5Gtestbed/ansible/deploy.yml` tak `monitor-node` zůstane ultralehký; původní samostatná Grafana v `site.yml` může zůstat jako volitelná pro běh bez `SCTEST217`.)*
+
+---
+
+## 7. HW schéma zapojení (propojení routerů, Proxmoxu, RPi a SPAN odposlechu)
+
+Pro bezpečné oddělení řídicí sítě (`Mgmt LAN`, `192.168.0.0/24`) od izolované testovací sběrnice (`Testbed VLAN 20`, `192.168.20.0/24`) a **hardwarově jednosměrného zrcadlení provozu (SPAN)**:
+
+```mermaid
+flowchart LR
+    ISP["Hlavni router (Mgmt LAN 192.168.0.0/24)"]
+    H1["Proxmox hermes (.232) - CT 311 Kadi, CT 312 Core, CT 313 Prom/Grafana"]
+    H2["Proxmox hermes2 (.233) - LXC sloty vmbr20 + DDS_ISOLATION_GUARD"]
+    MT["MikroTik hEX RB750Gr3 / hEX S - VLAN 20 + SPAN Mirror + NTP"]
+    RPI["Raspberry Pi 5 (8 GB) - eth0 (VLAN 20 Data) / Wi-Fi (OOB Mgmt)"]
+    CAP["Capture NIC bez IP (USB-GbE) na hermes / CT 313"]
+
+    ISP ---|"Mgmt (modry Cat6)"| H1
+    ISP ---|"Mgmt (modry Cat6)"| H2
+    ISP ---|"OOB Mgmt / Wi-Fi (jen maint)"| RPI
+    H2 ---|"ether1 VLAN 20 (zluty Cat6)"| MT
+    MT ---|"ether2 VLAN 20 (zluty Cat6)"| RPI
+    MT -->|"ether5 SPAN Mirror bez IP (oranzovy Cat6)"| CAP
+    CAP -->|"Pasivni tcpdump / RTPS sonda"| H1
+```
+
+**Konfigurace MikroTiku (jednorázově):**
+- `ether1–ether4`: izolovaný bridge / VLAN 20 (žádný uplink na hlavní router, žádný DHCP na `ether5`).
+- `ether5`: **`mirror-target`**, bez IP adresy, bez bridge příslušnosti (čistá L2 jednosměrka). Zrcadlení (`ingress + egress`) z `ether1` a `ether2` běží na **switch čipu** (0 % zátěž CPU).
+- Integrovaný NTP server na MikroTiku / Proxmoxu pro společnou časovou značku mezi LXC i Raspberry Pi.
+
+---
+
+## 8. BOM (Bill of Materials – nákupní seznam pro startovní sestavu)
+
+| Kategorie | Položka | Počet | Parametry / doporučení | Účel |
+| :--- | :--- | :---: | :--- | :--- |
+| **Síť (SPAN)** | **MikroTik hEX (`RB750Gr3`)** nebo **hEX S (`RB760iGS`)** | 1× | 5× 1 GbE, HW port mirroring na switch čipu, RouterOS, NTP | Izolovaný testbed switch/router (VLAN 20) + hardwarový SPAN port (`ether5`) |
+| **Fyzický uzel** | **Raspberry Pi 5 (8 GB RAM)** | 1× | `arm64`, 4 jádra, 1× GbE, Wi-Fi | První reálný fyzický DDS/ROS2/kamera uzel |
+| **Příslušenství RPi** | Napájecí zdroj 27 W USB-C (oficiální) | 1× | 5.1 V / 5 A USB-C PD | Stabilní napájení bez undervoltage |
+| **Příslušenství RPi** | Aktivní chladič + krabička (Active Cooler) | 1× | PWM ventilátor + pasiv | Zamezení thermal throttlingu při dlouhých bězích |
+| **Příslušenství RPi** | microSD karta A2 (64–128 GB) *(nebo NVMe HAT)* | 1× | SanDisk Extreme / Samsung PRO Plus | OS + logy + `node_exporter` |
+| **Capture NIC** | **USB 3.0 → Gigabit Ethernet adaptér** | 1× | Čipset RTL8153 / AX88179 (Linux nativní podpora) | Dedikovaná pasivní síťovka bez IP pro `ether5 (SPAN)` na `hermes` / `CT 313` *(pokud hostitel nemá volný RJ-45)* |
+| **Kabely (Data)** | Patch kabel **UTP Cat6, žlutý** (1–2 m) | 4× | RJ-45, měděný (Cu), ne CCA | Izolovaná testbed síť VLAN 20 (`vmbr20` ↔ MikroTik, RPi ↔ MikroTik, rezerva) |
+| **Kabely (Mirror)** | Patch kabel **UTP Cat6, oranžový** (1 m) | 1× | RJ-45, výrazně odlišená barva | Jednosměrný SPAN port (`ether5` ↔ Capture NIC bez IP) |
+| **Kabely (Mgmt)** | Patch kabel **UTP Cat6, modrý** (1–2 m) | 3× | RJ-45, měděný (Cu) | Propojení do hlavního routeru (`192.168.0.0/24`: `hermes`, `hermes2`, rezerva) |
+| **Volitelné** | microHDMI → HDMI kabel (1 m) | 1× | Pro prvotní lokální debug RPi | Není nutný pro bezhlavý provoz |
+
+*Pozn. pro budoucí rozšíření:* při zapojení více než 3–4 fyzických uzlů (další Raspberry Pi, Banana Pi, reálný 5G modem/OpenWrt) stačí vyměnit `hEX` za 8portový/16portový managed switch s HW mirroringem (např. **MikroTik CRS310-8G+2S+IN** nebo **CSS326-24G-2S+RM**).
+
