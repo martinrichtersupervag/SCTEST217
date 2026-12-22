@@ -45,7 +45,7 @@
     dest: /etc/forgejo/app.ini
     owner: root
     group: git
-    mode: "0640"
+    mode: "0660"
     content: |
       APP_NAME = SCTEST217 Git (Forgejo)
       RUN_USER = git
