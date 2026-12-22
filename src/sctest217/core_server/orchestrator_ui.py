@@ -413,7 +413,7 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
     for r in runs:
         rid_esc = html.escape(r["run_id"])
         stop_btn = (
-            f"<form method='POST' action='/ui/runs/{rid_esc}/stop' style='margin-top:5px;'>"
+            f"<form id='stop-{rid_esc}' method='POST' action='/ui/runs/{rid_esc}/stop' style='margin-top:5px;'>"
             f"<button type='submit' class='small' style='background:#dc2626;'>⏹ Zastavit</button></form>"
             if r["state"] in active_states
             else ""
@@ -715,6 +715,10 @@ def render_runs_page(
           if (stEl) {{
             stEl.textContent = r.state;
             stEl.className = 'badge badge-' + r.state;
+          }}
+          if (r.state === 'COMPLETED' || r.state === 'FAILED') {{
+            const stopEl = document.getElementById('stop-' + r.run_id);
+            if (stopEl) stopEl.style.display = 'none';
           }}
           const logEl = document.getElementById('log-' + r.run_id);
           if (logEl && r.log_excerpt) {{
