@@ -43,6 +43,30 @@ def parse_testbed_manifest(manifest_path: Path) -> Dict[str, Any]:
     }
 
 
+def list_repo_branches(repo_url: str, timeout_s: int = 4) -> List[str]:
+    """Vrátí seznam existujících Git větví (`refs/heads/*`) pro dané repo URL (lokální i vzdálené)."""
+    url = str(repo_url or "").strip()
+    if not url:
+        return []
+    try:
+        res = subprocess.run(
+            ["git", "ls-remote", "--heads", url],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+        )
+        if res.returncode != 0:
+            return []
+        branches: List[str] = []
+        for line in (res.stdout or "").splitlines():
+            parts = line.split("\t", 1)
+            if len(parts) == 2 and parts[1].startswith("refs/heads/"):
+                branches.append(parts[1][len("refs/heads/") :].strip())
+        return sorted(set(b for b in branches if b))
+    except Exception:
+        return []
+
+
 def clone_or_update_repo(
     repo_url: str,
     dest_dir: Path,

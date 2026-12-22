@@ -507,6 +507,26 @@ def render_runs_history_page(runs: List[Dict[str, Any]]) -> str:
     </body></html>"""
 
 
+def _collect_repo_branches(projects: List[Dict[str, Any]], override_url: str = "") -> List[str]:
+    from sctest217.orchestrator.project_contract import list_repo_branches
+
+    urls: List[str] = []
+    if override_url:
+        urls.append(override_url)
+    for p in projects:
+        u = str(p.get("repo_url") or "").strip()
+        if u and u not in urls:
+            urls.append(u)
+    seen: set[str] = set()
+    out: List[str] = []
+    for u in urls:
+        for b in list_repo_branches(u):
+            if b not in seen:
+                seen.add(b)
+                out.append(b)
+    return out or ["master", "main"]
+
+
 def render_runs_page(
     runs: List[Dict[str, Any]],
     targets: List[Dict[str, Any]],
@@ -604,7 +624,10 @@ def render_runs_page(
           <legend>Zdrojový kód a životní cyklus testu</legend>
           <div class="grid">
             <label>Git repozitář projektu (volitelné, přepíše výchozí) <input name="repo_url" value="{html.escape(cl.get('repo_url', ''))}" placeholder="https://github.com/... nebo root@host:/path"></label>
-            <label>Git větev / tag / SHA <input name="repo_ref" value="{html.escape(cl.get('repo_ref', ''))}" placeholder="master / main"></label>
+            <label>Git větev / tag / SHA
+              <input name="repo_ref" list="repo_ref_list" value="{html.escape(cl.get('repo_ref', ''))}" placeholder="master / decosis-full / tag / SHA" autocomplete="off">
+              <datalist id="repo_ref_list">{''.join(f'<option value="{html.escape(b)}">' for b in _collect_repo_branches(projects, cl.get('repo_url', '')))}</datalist>
+            </label>
             <label>Délka testu (d / h / m / s)
               <input type="hidden" id="duration_planned_s" name="duration_planned_s" value="{default_dur}">
               <span style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-weight:400;">
