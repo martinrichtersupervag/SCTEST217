@@ -532,6 +532,7 @@ class TestRunOrchestrator:
             inv_path.write_text(inv_content, encoding="utf-8")
             (bundle_dir / "inventory.ini").write_text(inv_content, encoding="utf-8")
 
+            qos_exp = run_rec.get("qos_expected") or {}
             run_vars = {
                 "run_id": run_id,
                 "project_id": run_rec["project_id"],
@@ -544,6 +545,8 @@ class TestRunOrchestrator:
                 "dds_domain_id": int(run_rec.get("dds_domain_id", 0)),
                 "network_5g_profile": run_rec["network_5g_profile"],
                 "pcap_mode": run_rec["pcap_mode"],
+                "qos_reliability": str(qos_exp.get("reliability") or "RELIABLE").upper(),
+                "qos_durability": str(qos_exp.get("durability") or "TRANSIENT_LOCAL").upper(),
                 "lightweight_ram": bool(preflight.get("lightweight_ram", False)),
                 "teardown_policy": policy,
                 "remote_run_tmp": f"/tmp/sctest_run_{run_id}",

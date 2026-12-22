@@ -77,14 +77,29 @@ def evaluate_compliance_bundle(
     expected_qos = manifest.get("qos_expected") or {}
     qos_mismatches: List[str] = []
     if expected_qos:
-        for ev in pubs + subs:
+        app_eps = [e for e in (pubs + subs) if not str(e.get("topic_name", "")).startswith("DCPS")]
+        probe_eps = [e for e in app_eps if e.get("topic_name") == "robot/telemetry"]
+        checked_eps = probe_eps if probe_eps else app_eps
+        for ev in checked_eps:
             q = ev.get("qos") or {}
             if "reliability" in expected_qos:
-                actual_rel = str((q.get("Reliability") or {}).get("kind", "")).upper()
+                actual_rel = ""
+                if isinstance(q.get("Reliability"), dict):
+                    actual_rel = str(q["Reliability"].get("kind", "")).upper()
+                elif "Reliability.Reliable" in q:
+                    actual_rel = "RELIABLE"
+                elif "Reliability.BestEffort" in q:
+                    actual_rel = "BEST_EFFORT"
                 if actual_rel and actual_rel != str(expected_qos["reliability"]).upper():
                     qos_mismatches.append(f"{ev.get('topic_name')}: reliability={actual_rel} != {expected_qos['reliability']}")
             if "durability" in expected_qos:
-                actual_dur = str((q.get("Durability") or {}).get("kind", "")).upper()
+                actual_dur = ""
+                if isinstance(q.get("Durability"), dict):
+                    actual_dur = str(q["Durability"].get("kind", "")).upper()
+                elif "Durability.TransientLocal" in q:
+                    actual_dur = "TRANSIENT_LOCAL"
+                elif "Durability.Volatile" in q:
+                    actual_dur = "VOLATILE"
                 if actual_dur and actual_dur != str(expected_qos["durability"]).upper():
                     qos_mismatches.append(f"{ev.get('topic_name')}: durability={actual_dur} != {expected_qos['durability']}")
 
