@@ -277,7 +277,7 @@
             "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "targets": [
-              { "expr": "max by (role, topic, host, reliability, durability, history) (dds_endpoint_info{run_id=~\"$run_id\"})", "format": "table", "instant": true, "refId": "A" }
+              { "expr": "max by (role, topic, msg_type, node, reliability, durability, history, channel, description) (last_over_time(dds_endpoint_info{run_id=~\"$run_id\"}[$__range]))", "format": "table", "instant": true, "refId": "A" }
             ],
             "transformations": [
               { "id": "organize", "options": { "excludeByName": { "Time": true, "Value": true } } }
