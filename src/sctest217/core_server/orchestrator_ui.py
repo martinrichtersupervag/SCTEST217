@@ -318,10 +318,22 @@ def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _grafana_url(run: Dict[str, Any]) -> str:
+    from datetime import datetime, timezone
+
     rid = html.escape(str(run.get("run_id", "")))
     base = f"http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs?var-run_id={rid}"
-    ms = _parse_iso(str(run.get("measuring_started_at") or run.get("started_at") or ""))
-    me = _parse_iso(str(run.get("ended_at") or ""))
+
+    def _p(val: str) -> Any:
+        if not val:
+            return None
+        try:
+            dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+
+    ms = _p(str(run.get("measuring_started_at") or run.get("started_at") or ""))
+    me = _p(str(run.get("ended_at") or ""))
     if ms and me and run.get("state") in ("COMPLETED", "FAILED"):
         f_ms = int((ms.timestamp() - 30) * 1000)
         t_ms = int((me.timestamp() + 30) * 1000)
