@@ -406,3 +406,43 @@ def test_submit_batch_repeat_and_schedule(tmp_path: Path) -> None:
     assert len(reg.list_scheduled_runs()) == 3
 
 
+def test_fifo_queue_waits_when_target_is_busy(tmp_path: Path) -> None:
+    reg = ProjectRegistry(tmp_path / "reg.db")
+    _seed_targets(reg)
+    orch = TestRunOrchestrator(registry=reg, work_root=tmp_path / "runs", dry_run=True)
+
+    # Simulujeme již běžící test na pve-school-r430
+    reg.create_test_run(
+        run_id="run-busy-1",
+        project_id="5gtestbed",
+        title="Active Run",
+        operator_username="mrichter",
+        site_profile="school",
+        slot_id=0,
+        topology=[{"role": "dds_nodes", "target_id": "pve-school-r430"}],
+        initial_state="RUNNING",
+    )
+
+    # Další test na stejném stroji bez allow_parallel musí jít do fronty SCHEDULED (FIFO)
+    queued = orch.submit_batch(
+        repeat_count=1,
+        allow_parallel=False,
+        project_id="5gtestbed",
+        title="Second Run (FIFO)",
+        operator_username="mrichter",
+        role_assignments=[{"role": "dds_nodes", "target_id": "pve-school-r430"}],
+        site_profile="school",
+        duration_planned_s=60,
+        kadi_free_disk_gb=100.0,
+    )
+    assert len(queued) == 1
+    assert queued[0]["state"] == "SCHEDULED"
+    assert "FIFO" in (queued[0].get("log_excerpt") or "")
+
+    # Lze jej ve frontě i zrušit přes request_stop
+    assert orch.request_stop(queued[0]["run_id"]) is True
+    cancelled = reg.get_test_run(queued[0]["run_id"])
+    assert cancelled is not None and cancelled["state"] == "FAILED"
+
+
+

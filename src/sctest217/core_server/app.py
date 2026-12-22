@@ -715,6 +715,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     created = orch.submit_batch(
                         repeat_count=repeat_count,
                         scheduled_at=scheduled_iso,
+                        allow_parallel=bool(form.get("allow_parallel")),
                         project_id=(form.get("project_id") or ["5gtestbed"])[0],
                         title=(form.get("title") or ["DDS Compliance Run"])[0].strip(),
                         operator_username=(form.get("operator_username") or ["mrichter"])[0],
@@ -736,11 +737,16 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         },
                     )
                     if len(created) > 1:
-                        msg = f"Zařazeno {len(created)} opakovaných běhů do fronty plánovače (první: {created[0]['run_id']})."
+                        msg = f"Zařazeno {len(created)} opakovaných běhů do fronty FIFO (první: {created[0]['run_id']})."
                     else:
                         rec = created[0]
-                        st_note = f"naplánován na {scheduled_raw}" if scheduled_iso else f"slot {rec['slot_id']}, {rec['bridge_name']}"
-                        msg = f"Běh '{rec['run_id']}' ({st_note})."
+                        if scheduled_iso:
+                            st_note = f"naplánován na {scheduled_raw}"
+                        elif rec.get("state") == "SCHEDULED":
+                            st_note = "zařazen do fronty FIFO – spustí se automaticky po dokončení běžícího testu"
+                        else:
+                            st_note = f"spuštěn (slot {rec['slot_id']}, {rec['bridge_name']})"
+                        msg = f"Běh '{rec['run_id']}' {st_note}."
                     self._send_redirect(f"/runs?msg={quote(msg)}")
                     return
                 except Exception as exc:

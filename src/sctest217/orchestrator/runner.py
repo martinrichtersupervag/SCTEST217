@@ -84,6 +84,7 @@ class TestRunOrchestrator:
                     for r in active_runs
                     for n in r.get("topology", [])
                 }
+                targets_map = {t["target_id"]: t for t in self.registry.list_targets()}
                 for cand in self.registry.list_scheduled_runs():
                     sched_str = str(cand.get("scheduled_at") or "").strip()
                     if sched_str:
@@ -95,19 +96,39 @@ class TestRunOrchestrator:
                                 continue
                         except ValueError:
                             pass
-                    cand_targets = {str(n.get("target_id", "")) for n in cand.get("topology", [])}
-                    # Spustit sekvenčně, jakmile jsou cílové stroje volné
+                    cand_targets = {str(n.get("target_id", "")) for n in cand.get("topology", []) if n.get("target_id")}
+                    # Spustit sekvenčně (FIFO), jakmile jsou cílové stroje volné
                     if cand_targets & busy_targets:
                         continue
                     rid = cand["run_id"]
+                    role_assignments = [
+                        {"role": n["role"], "target_id": n["target_id"]}
+                        for n in cand.get("topology", [])
+                        if n.get("role") and n.get("target_id")
+                    ]
+                    slot_id = self.registry.allocate_free_slot(
+                        site_profile=cand.get("site_profile", "home"),
+                        target_ids=list(cand_targets),
+                    )
+                    resolved = (
+                        resolve_topology(role_assignments, targets_map, slot_id=slot_id)
+                        if role_assignments
+                        else cand.get("topology", [])
+                    )
                     stop_ev = threading.Event()
                     with self._lock:
                         self._stop_events[rid] = stop_ev
-                    self.registry.update_test_run(rid, state="QUEUED")
+                    self.registry.update_test_run(
+                        rid,
+                        state="QUEUED",
+                        slot_id=slot_id,
+                        bridge_name=f"vmbr{20 + int(slot_id)}",
+                        topology_json=json.dumps(resolved, ensure_ascii=False),
+                    )
                     busy_targets |= cand_targets
                     t = threading.Thread(
                         target=self._execute_run,
-                        args=(rid, cand.get("topology", []), cand.get("preflight", {}), stop_ev),
+                        args=(rid, resolved, cand.get("preflight", {}), stop_ev),
                         daemon=True,
                     )
                     t.start()
@@ -115,16 +136,30 @@ class TestRunOrchestrator:
                 pass
             time.sleep(2.0)
 
+    def _are_targets_busy(self, target_ids: List[str]) -> bool:
+        """Zjistí, zda na některém z cílových strojů právě běží aktivní test."""
+        wanted = {str(t) for t in target_ids if t}
+        if not wanted:
+            return False
+        for r in self.registry.list_active_runs():
+            used = {str(n.get("target_id", "")) for n in r.get("topology", []) if n.get("target_id")}
+            if wanted & used:
+                return True
+        return False
+
     def submit_batch(
         self,
         repeat_count: int = 1,
         scheduled_at: str = "",
+        allow_parallel: bool = False,
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        """Zařadí 1 až N opakovaných běhů (s číslem #i/N v názvu) a volitelným plánovaným startem."""
+        """Zařadí 1 až N běhů. Pokud cílový stroj již běží a není povolen paralelní slot, čeká ve frontě FIFO."""
         count = max(1, min(100, int(repeat_count or 1)))
         base_title = str(kwargs.pop("title", "Test"))
-        if count == 1 and not scheduled_at:
+        target_ids = [str(r["target_id"]) for r in (kwargs.get("role_assignments") or []) if r.get("target_id")]
+        targets_busy = self._are_targets_busy(target_ids)
+        if count == 1 and not scheduled_at and (allow_parallel or not targets_busy):
             return [self.submit_run(title=base_title, **kwargs)]
 
         self.start_scheduler()
@@ -178,7 +213,13 @@ class TestRunOrchestrator:
                 scheduled_at=scheduled_at,
                 initial_state="SCHEDULED",
             )
-            created.append(rec)
+            if targets_busy and not scheduled_at:
+                ts_now = datetime.now(timezone.utc).strftime("%H:%M:%S")
+                self.registry.update_test_run(
+                    run_id,
+                    log_excerpt=f"[{ts_now}] Cílový stroj je vytížen běžícím testem – zařazeno do fronty FIFO (spustí se automaticky po dokončení předchozího běhu).",
+                )
+            created.append(self.registry.get_test_run(run_id) or rec)
         return created
 
     def request_stop(self, run_id: str) -> bool:
@@ -186,6 +227,18 @@ class TestRunOrchestrator:
             ev = self._stop_events.get(run_id)
         if ev:
             ev.set()
+            return True
+        rec = self.registry.get_test_run(run_id)
+        if rec and rec.get("state") == "SCHEDULED":
+            ts_now = datetime.now(timezone.utc).strftime("%H:%M:%S")
+            prev_log = (rec.get("log_excerpt") or "").strip()
+            new_log = (prev_log + "\n" if prev_log else "") + f"[{ts_now}] Zrušeno operátorem ve frontě před spuštěním."
+            self.registry.update_test_run(
+                run_id,
+                state="FAILED",
+                ended_at=datetime.now(timezone.utc).isoformat(),
+                log_excerpt=new_log,
+            )
             return True
         return False
 
@@ -369,7 +422,10 @@ class TestRunOrchestrator:
         logs: List[str],
         bundle_dir: Path,
         timeout_s: int = 900,
+        stop_ev: Optional[threading.Event] = None,
     ) -> None:
+        if stop_ev is not None and stop_ev.is_set() and not label.startswith("teardown"):
+            raise RuntimeError("Běh byl zastaven operátorem (STOP).")
         cmd = [
             "ansible-playbook",
             "-i",
@@ -383,22 +439,29 @@ class TestRunOrchestrator:
         env["ANSIBLE_STDOUT_CALLBACK"] = "default"
         env["ANSIBLE_NOCOLOR"] = "1"
         self._log(run_id, logs, f"Ansible [{label}]: {playbook_path.name}")
-        res = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=timeout_s,
-        )
         log_file = bundle_dir / f"ansible_{label}.log"
-        log_file.write_text((res.stdout or "") + "\n" + (res.stderr or ""), encoding="utf-8")
-        # Zachytit PLAY RECAP do živého logu
-        recap_lines = [l for l in (res.stdout or "").splitlines() if "PLAY RECAP" in l or "failed=" in l or "fatal:" in l]
+        deadline = time.monotonic() + timeout_s
+        with log_file.open("w", encoding="utf-8") as fh:
+            proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, text=True, env=env)
+            while proc.poll() is None:
+                if stop_ev is not None and stop_ev.is_set() and not label.startswith("teardown"):
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    raise RuntimeError(f"Playbook {playbook_path.name} přerušen operátorem (STOP).")
+                if time.monotonic() > deadline:
+                    proc.kill()
+                    raise RuntimeError(f"Playbook {playbook_path.name} překročil timeout ({timeout_s} s).")
+                time.sleep(0.5)
+        full_text = log_file.read_text(encoding="utf-8", errors="replace") if log_file.exists() else ""
+        recap_lines = [l for l in full_text.splitlines() if "PLAY RECAP" in l or "failed=" in l or "fatal:" in l]
         if recap_lines:
             self._log(run_id, logs, f"Ansible [{label}] výsledek: " + " | ".join(recap_lines[-2:])[:220])
-        if res.returncode != 0:
-            tail = ((res.stdout or "") + "\n" + (res.stderr or ""))[-400:]
-            raise RuntimeError(f"Playbook {playbook_path.name} selhal (rc={res.returncode}): {tail}")
+        if proc.returncode != 0:
+            tail = full_text[-400:]
+            raise RuntimeError(f"Playbook {playbook_path.name} selhal (rc={proc.returncode}): {tail}")
 
     def _prepare_project_repo(
         self,
@@ -520,11 +583,11 @@ class TestRunOrchestrator:
                 except Exception as exc:
                     self._log(run_id, logs, f"Source snapshot varování: {exc}")
                 pb = contract["entry_playbooks"]
-                self._run_playbook(run_id, "provision", repo_path / pb["provision"], inv_path, vars_path, logs, bundle_dir, timeout_s=600)
+                self._run_playbook(run_id, "provision", repo_path / pb["provision"], inv_path, vars_path, logs, bundle_dir, timeout_s=600, stop_ev=stop_ev)
 
                 # 2. DEPLOYING
                 self.registry.update_test_run(run_id, state="DEPLOYING")
-                self._run_playbook(run_id, "deploy", repo_path / pb["deploy"], inv_path, vars_path, logs, bundle_dir, timeout_s=1200)
+                self._run_playbook(run_id, "deploy", repo_path / pb["deploy"], inv_path, vars_path, logs, bundle_dir, timeout_s=1200, stop_ev=stop_ev)
 
             # 3. ISOLATING
             self.registry.update_test_run(run_id, state="ISOLATING")
@@ -543,13 +606,13 @@ class TestRunOrchestrator:
             else:
                 assert repo_path is not None and contract is not None
                 pb = contract["entry_playbooks"]
-                self._run_playbook(run_id, "run_test", repo_path / pb["run_test"], inv_path, vars_path, logs, bundle_dir, timeout_s=max(300, int(run_rec["duration_planned_s"]) + 300))
+                self._run_playbook(run_id, "run_test", repo_path / pb["run_test"], inv_path, vars_path, logs, bundle_dir, timeout_s=max(300, int(run_rec["duration_planned_s"]) + 300), stop_ev=stop_ev)
 
             # 5. COLLECTING
             self.registry.update_test_run(run_id, state="COLLECTING")
             if not self.dry_run and repo_path and contract:
                 pb = contract["entry_playbooks"]
-                self._run_playbook(run_id, "collect", repo_path / pb["collect"], inv_path, vars_path, logs, bundle_dir, timeout_s=300)
+                self._run_playbook(run_id, "collect", repo_path / pb["collect"], inv_path, vars_path, logs, bundle_dir, timeout_s=300, stop_ev=stop_ev)
 
             iso_file = bundle_dir / "isolation_audit.json"
             clock_source = "host_monotonic_utc"

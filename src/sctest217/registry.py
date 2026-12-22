@@ -643,6 +643,9 @@ class ProjectRegistry:
     def update_test_run(self, run_id: str, **fields: Any) -> Optional[Dict[str, Any]]:
         allowed = {
             "state",
+            "slot_id",
+            "bridge_name",
+            "topology_json",
             "duration_actual_s",
             "kadi_bronze_id",
             "kadi_silver_id",

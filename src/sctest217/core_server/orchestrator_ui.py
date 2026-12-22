@@ -694,6 +694,7 @@ def render_runs_page(
         </fieldset>
         <div style="margin-top:0.8rem;display:flex;gap:18px;flex-wrap:wrap;align-items:center;">
           <label style="flex-direction:row;align-items:center;"><input type="checkbox" name="lightweight_ram" value="1"{lw_checked}> Odlehčený RAM profil (pro 8 GB stroje)</label>
+          <label style="flex-direction:row;align-items:center;" title="Ve výchozím stavu se další test na stejném stroji zařadí do fronty FIFO a počká na dokončení běžícího testu. Zaškrtni jen na silném serveru (např. Dell R430 64 GB RAM), pokud chceš běžet dva sloty současně."><input type="checkbox" name="allow_parallel" value="1"> Povolit paralelní slot na stejném serveru (jinak čeká ve frontě FIFO)</label>
         </div>
         <p style="margin-top:0.9rem;">
           <button type="button" class="secondary" onclick="checkPreflight()">🔍 Ověřit kapacitu (RAM / HDD / max. doba)</button>
