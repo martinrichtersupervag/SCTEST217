@@ -65,7 +65,7 @@ def evaluate_compliance_bundle(
         {
             "check": "dds_isolation_guard",
             "status": "PASS" if iso_ok else "FAIL",
-            "detail": f"mode={iso_mode}, external_rtps_observed={leaks} (požadováno strict a 0 úniků)",
+            "detail": f"mode={iso_mode}, external_rtps_observed={leaks} (required: strict and 0 leaks)",
         }
     )
 
@@ -120,7 +120,7 @@ def evaluate_compliance_bundle(
 
     if not telemetry:
         sla_status = "WARN"
-        sla_detail = "Žádné telemetrické vzorky v telemetry_raw.jsonl"
+        sla_detail = "No telemetry samples found in telemetry_raw.jsonl"
     elif loss_pct > max_loss_pct or p99_ms > max_p99_latency_ms:
         sla_status = "FAIL"
         sla_detail = f"samples={len(telemetry)}, loss={loss_pct}% (limit {max_loss_pct}%), p99={p99_ms} ms (limit {max_p99_latency_ms} ms)"
@@ -167,16 +167,16 @@ def evaluate_compliance_bundle(
         f"<td>{html.escape(c['detail'])}</td></tr>"
         for c in checks
     )
-    html_doc = f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
+    html_doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
     <title>Compliance Report – {html.escape(str(report['run_id']))}</title>
     <style>body{{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;}}
     table{{border-collapse:collapse;width:100%;margin-top:1rem;}}
     th,td{{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;}}
     th{{background:#1e293b;color:#fff;}}</style></head><body>
     <h1>DDS Compliance Report: {html.escape(str(report['run_id']))}</h1>
-    <p><b>Verdikt:</b> {html.escape(verdict)} | <b>Lokalita:</b> {html.escape(str(report['site_profile']))}
+    <p><b>Verdict:</b> {html.escape(verdict)} | <b>Site:</b> {html.escape(str(report['site_profile']))}
     | <b>Vendor:</b> {html.escape(str(report['dds_vendor']))} | <b>PCAP:</b> {html.escape(str(report['pcap_mode']))}</p>
-    <table><thead><tr><th>Kontrola</th><th>Stav</th><th>Detail</th></tr></thead><tbody>{rows}</tbody></table>
+    <table><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody>{rows}</tbody></table>
     </body></html>"""
     html_path = bundle_dir / "compliance_report.html"
     html_path.write_text(html_doc, encoding="utf-8")

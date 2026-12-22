@@ -909,7 +909,7 @@ class TestRunOrchestrator:
                 files=[eval_res["json_path"], eval_res["html_path"]],
                 collection_identifier=tb.collection_id("silver"),
                 tags=["silver", "dds-compliance", f"verdict:{rep['verdict'].lower()}"],
-                description=f"Automatický compliance report odvozený z {bronze_id}.",
+                description=f"Automated compliance report derived from {bronze_id}.",
                 allow_file_overwrite=True,
             )
             tb.kadi.link_records(silver_id, bronze_id, name="is_derived_from")

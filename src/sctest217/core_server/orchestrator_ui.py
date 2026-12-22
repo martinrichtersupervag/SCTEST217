@@ -470,8 +470,8 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
             f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])} | PCAP: {html.escape(r['pcap_mode'])}</small></td>"
             f"<td>{r['duration_planned_s']} s<br><small>start: {html.escape(tm['started_display'][:19])}<br>uplynulo: <span id='el-{rid_esc}'>{html.escape(tm['elapsed_display'])}</span><br>zbývá: <span id='rm-{rid_esc}'>{html.escape(tm['remaining_display'])}</span></small></td>"
             f"<td><span id='st-{rid_esc}' class='badge badge-{html.escape(r['state'])}'>{html.escape(r['state'])}</span></td>"
-            f"<td><span class='badge badge-{html.escape(r['compliance_verdict'] or 'QUEUED')}'>{html.escape(r['compliance_verdict'] or '—')}</span></td>"
-            f"<td><code>{html.escape(r['kadi_bronze_id'] or '—')}</code><br><small>Silver: <code>{html.escape(r['kadi_silver_id'] or '—')}</code></small></td>"
+            f"<td><span id='cv-{rid_esc}' class='badge badge-{html.escape(r['compliance_verdict'] or 'QUEUED')}'>{html.escape(r['compliance_verdict'] or '—')}</span></td>"
+            f"<td><code id='br-{rid_esc}'>{html.escape(r['kadi_bronze_id'] or '—')}</code><br><small>Silver: <code id='sv-{rid_esc}'>{html.escape(r['kadi_silver_id'] or '—')}</code></small></td>"
             f"</tr>"
         )
     return "\n".join(run_rows_list) or "<tr><td colspan='7'>Zatím nebyly spuštěny žádné compliance testy.</td></tr>"
@@ -740,6 +740,15 @@ def render_runs_page(
             stEl.textContent = r.state;
             stEl.className = 'badge badge-' + r.state;
           }}
+          const cvEl = document.getElementById('cv-' + r.run_id);
+          if (cvEl && r.compliance_verdict) {{
+            cvEl.textContent = r.compliance_verdict;
+            cvEl.className = 'badge badge-' + r.compliance_verdict;
+          }}
+          const brEl = document.getElementById('br-' + r.run_id);
+          if (brEl && r.kadi_bronze_id) brEl.textContent = r.kadi_bronze_id;
+          const svEl = document.getElementById('sv-' + r.run_id);
+          if (svEl && r.kadi_silver_id) svEl.textContent = r.kadi_silver_id;
           if (r.state === 'COMPLETED' || r.state === 'FAILED') {{
             const stopEl = document.getElementById('stop-' + r.run_id);
             if (stopEl) stopEl.style.display = 'none';
