@@ -126,7 +126,7 @@
           {
             "id": 1,
             "type": "stat",
-            "title": "DDS Isolation Guard (1 = aktivní)",
+            "title": "DDS Isolation Guard (1 = active)",
             "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } } },
@@ -137,7 +137,7 @@
           {
             "id": 2,
             "type": "stat",
-            "title": "Úniky RTPS na vmbr0 (musí být 0)",
+            "title": "RTPS Leaks on vmbr0 (must be 0)",
             "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } } },
@@ -148,7 +148,7 @@
           {
             "id": 3,
             "type": "stat",
-            "title": "Režim izolace (1 = strict)",
+            "title": "Isolation Mode (1 = strict)",
             "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "orange", "value": null }, { "color": "green", "value": 1 } ] } } },
@@ -159,7 +159,7 @@
           {
             "id": 4,
             "type": "stat",
-            "title": "Blokované pokusy (DROP)",
+            "title": "Blocked Egress Attempts (DROP)",
             "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 1 } ] } } },
@@ -170,7 +170,7 @@
           {
             "id": 5,
             "type": "stat",
-            "title": "DDS Participanti",
+            "title": "DDS Participants",
             "gridPos": { "h": 4, "w": 6, "x": 0, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } } },
@@ -203,7 +203,7 @@
           {
             "id": 8,
             "type": "stat",
-            "title": "QoS neshody (mismatch)",
+            "title": "QoS Mismatches",
             "gridPos": { "h": 4, "w": 6, "x": 18, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } } },
@@ -214,7 +214,7 @@
           {
             "id": 9,
             "type": "timeseries",
-            "title": "CPU vytížení uzlů slotu (%)",
+            "title": "Slot Node CPU Usage (%)",
             "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 12, "lineWidth": 2 } } },
@@ -225,7 +225,7 @@
           {
             "id": 10,
             "type": "timeseries",
-            "title": "RAM využití uzlů slotu (%)",
+            "title": "Slot Node RAM Usage (%)",
             "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 12, "lineWidth": 2 } } },
@@ -236,7 +236,7 @@
           {
             "id": 11,
             "type": "timeseries",
-            "title": "Síťový provoz eth0 Rx/Tx (B/s)",
+            "title": "Network Traffic eth0 Rx/Tx (B/s)",
             "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "unit": "Bps", "custom": { "fillOpacity": 10, "lineWidth": 2 } } },
@@ -248,7 +248,7 @@
           {
             "id": 12,
             "type": "timeseries",
-            "title": "Paketová rychlost eth0 (pakety/s)",
+            "title": "Packet Rate eth0 (packets/s)",
             "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "unit": "pps", "custom": { "fillOpacity": 10, "lineWidth": 2 } } },
@@ -260,12 +260,12 @@
           {
             "id": 13,
             "type": "timeseries",
-            "title": "DDS Discovery v čase (Participanti / Writers / Readers)",
+            "title": "DDS Discovery Over Time (Participants / Writers / Readers)",
             "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "min": 0, "decimals": 0, "custom": { "fillOpacity": 10, "lineWidth": 2, "drawStyle": "line", "lineInterpolation": "stepAfter" } } },
             "targets": [
-              { "expr": "max(dds_discovery_participants{run_id=~\"$run_id\"})", "legendFormat": "Participanti", "refId": "A" },
+              { "expr": "max(dds_discovery_participants{run_id=~\"$run_id\"})", "legendFormat": "Participants", "refId": "A" },
               { "expr": "max(dds_discovery_writers{run_id=~\"$run_id\"})", "legendFormat": "DataWriters (PUB)", "refId": "B" },
               { "expr": "max(dds_discovery_readers{run_id=~\"$run_id\"})", "legendFormat": "DataReaders (SUB)", "refId": "C" }
             ]
@@ -273,7 +273,7 @@
           {
             "id": 14,
             "type": "table",
-            "title": "Objevené DDS Endpointy a QoS (dds_endpoint_info)",
+            "title": "Discovered DDS Endpoints & QoS (dds_endpoint_info)",
             "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "targets": [
@@ -286,7 +286,7 @@
           {
             "id": 15,
             "type": "timeseries",
-            "title": "Izolace a blokované pokusy v čase (vmbr20 → vmbr0)",
+            "title": "Isolation & Blocked Attempts Over Time (vmbr20 → vmbr0)",
             "gridPos": { "h": 6, "w": 24, "x": 0, "y": 32 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
             "fieldConfig": { "defaults": { "min": 0, "decimals": 0, "custom": { "lineWidth": 2 } } },
