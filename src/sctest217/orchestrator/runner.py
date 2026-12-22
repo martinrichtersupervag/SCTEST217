@@ -61,6 +61,7 @@ class TestRunOrchestrator:
         self.testbed_repo_dir = Path(testbed_repo_dir) if testbed_repo_dir else None
         self.dry_run = dry_run
         self._stop_events: Dict[str, threading.Event] = {}
+        self._prom_tunnels: Dict[str, List[subprocess.Popen]] = {}
         self._lock = threading.Lock()
         self._sched_started = False
 
@@ -631,8 +632,24 @@ class TestRunOrchestrator:
                 ended_at=datetime.now(timezone.utc).isoformat(),
             )
         finally:
+            if not self.dry_run:
+                self._sync_prometheus_target(run_rec, resolved_topology, active=False, logs=logs)
             with self._lock:
                 self._stop_events.pop(run_id, None)
+
+    def _close_prom_tunnels(self, run_id: str) -> None:
+        with self._lock:
+            procs = self._prom_tunnels.pop(run_id, [])
+        for proc in procs:
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=3)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
 
     def _sync_prometheus_target(
         self,
@@ -641,14 +658,41 @@ class TestRunOrchestrator:
         active: bool,
         logs: List[str],
     ) -> None:
-        """Zaregistruje nebo odregistruje file_sd target v centralizovaném Prometheu (CT 313)."""
+        """Zaregistruje nebo odregistruje file_sd target v centralizovaném Prometheu (CT 313).
+
+        Exporter `dds-isolation-guard` zůstává z bezpečnostních důvodů (izolace DDS)
+        navázaný výhradně na interní adresu `192.168.<20+slot>.1:9105`. Metriky jsou
+        proto čteny přes dočasný read-only SSH loopback tunel:
+          CT 313 (127.0.0.1:<port>) <-[SSH -R]- CT 312 (127.0.0.1:<port>) -[SSH -L]-> PVE (192.168.<20+slot>.1:9105)
+        """
         mon_host = os.environ.get("SCTEST217_MONITORING_HOST", "192.168.0.242")
         rid = run_rec["run_id"]
         target_file = f"/etc/prometheus/targets/{rid}.json"
+        if not active:
+            self._close_prom_tunnels(rid)
+            try:
+                kp = ensure_orchestrator_keypair()
+                ssh_base = [
+                    "ssh",
+                    "-i",
+                    kp["private_key_path"],
+                    "-o",
+                    "StrictHostKeyChecking=no",
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "ConnectTimeout=4",
+                    f"root@{mon_host}",
+                ]
+                subprocess.run(ssh_base + [f"rm -f {target_file}"], capture_output=True, timeout=8)
+            except Exception:
+                pass
+            return
+
         try:
+            self._close_prom_tunnels(rid)
             kp = ensure_orchestrator_keypair()
-            ssh_base = [
-                "ssh",
+            common_opts = [
                 "-i",
                 kp["private_key_path"],
                 "-o",
@@ -657,35 +701,73 @@ class TestRunOrchestrator:
                 "BatchMode=yes",
                 "-o",
                 "ConnectTimeout=4",
-                f"root@{mon_host}",
             ]
-            if not active:
-                subprocess.run(ssh_base + [f"rm -f {target_file}"], capture_output=True, timeout=8)
-                return
+            tunnel_opts = common_opts + [
+                "-N",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ServerAliveCountMax=3",
+            ]
             pve_ip = next((n["mgmt_ip"] for n in resolved_topology if n.get("is_lxc") and n.get("mgmt_ip")), "")
             if not pve_ip:
                 return
+            slot_id = int(run_rec.get("slot_id", 0))
+            exporter_ip = f"192.168.{20 + slot_id}.1"
+            local_port = 19105 + slot_id
+
+            p_local = subprocess.Popen(
+                ["ssh"] + tunnel_opts + ["-L", f"127.0.0.1:{local_port}:{exporter_ip}:9105", f"root@{pve_ip}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            p_remote = subprocess.Popen(
+                ["ssh"] + tunnel_opts + ["-R", f"127.0.0.1:{local_port}:127.0.0.1:{local_port}", f"root@{mon_host}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            with self._lock:
+                self._prom_tunnels[rid] = [p_local, p_remote]
+
+            time.sleep(0.5)
+            if p_local.poll() is not None or p_remote.poll() is not None:
+                self._close_prom_tunnels(rid)
+                self._log(
+                    rid,
+                    logs,
+                    f"Prometheus SSH tunel selhal (local_rc={p_local.poll()}, remote_rc={p_remote.poll()}, {exporter_ip}:9105).",
+                )
+                return
+
             payload = [
                 {
-                    "targets": [f"{pve_ip}:9105"],
+                    "targets": [f"127.0.0.1:{local_port}"],
                     "labels": {
                         "run_id": rid,
                         "project_id": str(run_rec["project_id"]),
                         "site_profile": str(run_rec["site_profile"]),
                         "dds_vendor": str(run_rec["dds_vendor"]),
                         "job": "dds_isolation_guard",
+                        "exporter_endpoint": f"{exporter_ip}:9105",
                     },
                 }
             ]
             subprocess.run(
-                ssh_base + [f"mkdir -p /etc/prometheus/targets && cat > {target_file}"],
+                ["ssh"] + common_opts + [f"root@{mon_host}", f"mkdir -p /etc/prometheus/targets && cat > {target_file}"],
                 input=json.dumps(payload, indent=2),
                 text=True,
                 capture_output=True,
                 timeout=8,
             )
-            self._log(rid, logs, f"Prometheus target zaregistrován na {mon_host} ({target_file}).")
+            self._log(
+                rid,
+                logs,
+                f"Prometheus target zaregistrován na {mon_host} ({target_file}) přes SSH tunel -> {exporter_ip}:9105.",
+            )
         except Exception as exc:
+            self._close_prom_tunnels(rid)
             self._log(rid, logs, f"Prometheus file_sd přeskočen: {exc}")
 
     def _upload_bronze_to_kadi(
