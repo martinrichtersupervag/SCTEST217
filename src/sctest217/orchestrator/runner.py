@@ -35,6 +35,7 @@ from sctest217.orchestrator.inventory import (
 from sctest217.orchestrator.project_contract import clone_or_update_repo, parse_testbed_manifest
 from sctest217.orchestrator.ssh_bootstrap import ensure_orchestrator_keypair
 from sctest217.registry import ProjectRegistry
+from sctest217.rocrate.manager import write_rocrate_metadata_json
 
 
 def _sha256_file(path: Path) -> str:
@@ -554,6 +555,20 @@ class TestRunOrchestrator:
             manifest["project_params"] = run_rec.get("project_params", {})
             (bundle_dir / "run_manifest.json").write_text(
                 json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            write_rocrate_metadata_json(
+                bundle_dir=bundle_dir,
+                project_id=run_rec["project_id"],
+                title=run_rec["title"],
+                description=run_rec.get("description", ""),
+                extra_metadata={
+                    "run_id": run_id,
+                    "operator_username": run_rec["operator_username"],
+                    "site_profile": run_rec["site_profile"],
+                    "iso23247_role": "digital_shadow",
+                    "repos_snapshot": repos_snapshot,
+                    "data_quality": manifest.get("data_quality", {}),
+                },
             )
             sums = [
                 f"{_sha256_file(p)}  {p.name}"

@@ -85,6 +85,65 @@ def build_rocrate_zip(
     }
 
 
+def write_rocrate_metadata_json(
+    bundle_dir: Path | str,
+    project_id: str,
+    title: str,
+    description: str = "",
+    license_id: str = "CC-BY-4.0",
+    extra_metadata: Dict[str, Any] | None = None,
+) -> Path:
+    """Vygeneruje samostatný `ro-crate-metadata.json` (RO-Crate 1.1 JSON-LD) pro soubory v bundle_dir."""
+    bdir = Path(bundle_dir)
+    checksums: Dict[str, str] = {}
+    has_part: List[Dict[str, str]] = []
+    graph_files: List[Dict[str, Any]] = []
+
+    for p in sorted(bdir.iterdir()):
+        if not p.is_file() or p.name in ("ro-crate-metadata.json", "SHA256SUMS.txt"):
+            continue
+        digest = _sha256_bytes(p.read_bytes())
+        checksums[p.name] = digest
+        has_part.append({"@id": p.name})
+        graph_files.append(
+            {
+                "@id": p.name,
+                "@type": "File",
+                "name": p.name,
+                "contentSize": p.stat().st_size,
+                "sha256": digest,
+            }
+        )
+
+    manifest = {
+        "@context": "https://w3id.org/ro/crate/1.1/context",
+        "@graph": [
+            {
+                "@type": "CreativeWork",
+                "@id": "ro-crate-metadata.json",
+                "conformsTo": {"@id": "https://w3id.org/ro/crate/1.1"},
+                "about": {"@id": "./"},
+            },
+            {
+                "@id": "./",
+                "@type": "Dataset",
+                "identifier": project_id,
+                "name": title,
+                "description": description,
+                "license": license_id,
+                "datePublished": datetime.now(timezone.utc).isoformat(),
+                "hasPart": has_part,
+                "sctest217:fileChecksumsSha256": checksums,
+                "sctest217:extra": extra_metadata or {},
+            },
+            *graph_files,
+        ],
+    }
+    out_path = bdir / "ro-crate-metadata.json"
+    out_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return out_path
+
+
 def verify_rocrate_zip(archive_zip: Path | str) -> Dict[str, Any]:
     """Ověří manifest RO-Crate 1.1 a SHA-256 každého souboru v archivu."""
     zpath = Path(archive_zip)

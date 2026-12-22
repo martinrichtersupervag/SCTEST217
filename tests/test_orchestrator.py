@@ -160,9 +160,18 @@ def test_orchestrator_dry_run_end_to_end(tmp_path: Path) -> None:
 
     bundle_dir = tmp_path / "runs" / run["run_id"] / "bundle"
     assert (bundle_dir / "run_manifest.json").exists()
+    assert (bundle_dir / "ro-crate-metadata.json").exists()
     assert (bundle_dir / "SHA256SUMS.txt").exists()
     assert (bundle_dir / "compliance_report.json").exists()
     assert (bundle_dir / "compliance_report.html").exists()
+
+    manifest_data = json.loads((bundle_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest_data["iso23247_role"] == "digital_shadow"
+    assert manifest_data["data_quality"]["pcap_mode"] == "headers_only"
+    assert manifest_data["data_quality"]["evaluator_version"] == "1.0.0"
+
+    rocrate_data = json.loads((bundle_dir / "ro-crate-metadata.json").read_text(encoding="utf-8"))
+    assert rocrate_data["@context"] == "https://w3id.org/ro/crate/1.1/context"
 
 
 def test_compliance_evaluator_fails_on_rtps_leak_and_qos_mismatch(tmp_path: Path) -> None:

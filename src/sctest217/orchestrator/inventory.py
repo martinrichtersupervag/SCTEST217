@@ -163,8 +163,11 @@ def build_run_manifest(
     dds_external_rtps_observed_total: int = 0,
 ) -> Dict[str, Any]:
     """Sestaví kompletní zmrazený manifest běhu pro archivaci do Kadi4Mat (01-bronze)."""
+    pcap_mode = str(run_record.get("pcap_mode", "headers_only"))
+    pcap_bpf = "not (udp port 5100 or tcp port 5000)" if pcap_mode == "headers_only" else "none (full)"
     return {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
+        "iso23247_role": "digital_shadow",
         "run_id": run_record["run_id"],
         "project_id": run_record["project_id"],
         "title": run_record["title"],
@@ -180,9 +183,19 @@ def build_run_manifest(
         "dds_vendor": run_record.get("dds_vendor", "CycloneDDS"),
         "dds_domain_id": int(run_record.get("dds_domain_id", 0)),
         "network_5g_profile": run_record.get("network_5g_profile", "5QI 82 URLLC"),
-        "pcap_mode": run_record.get("pcap_mode", "headers_only"),
+        "pcap_mode": pcap_mode,
         "isolation_mode": "strict",
         "dds_external_rtps_observed_total": int(dds_external_rtps_observed_total),
+        "data_quality": {
+            "clock_source": "host_monotonic_utc",
+            "time_sync_offset_ms": None,
+            "pcap_mode": pcap_mode,
+            "pcap_bpf_filter": pcap_bpf,
+            "pcap_snaplen": 256 if pcap_mode == "headers_only" else 0,
+            "isolation_mode": "strict",
+            "external_rtps_leaks": int(dds_external_rtps_observed_total),
+            "evaluator_version": "1.0.0",
+        },
         "nodes_topology": resolved_topology,
         "repos_snapshot": repos_snapshot,
         "qos_expected": run_record.get("qos_expected", {}),
