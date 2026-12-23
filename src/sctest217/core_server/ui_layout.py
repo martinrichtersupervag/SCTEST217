@@ -177,6 +177,7 @@ button.grafana:hover, .btn.grafana:hover { background: #047857; }
 .toast button:hover { color: #fff; background: rgba(255,255,255,0.12); }
 .msg { background: #ecfdf5; border: 1px solid #5eead4; color: #115e59; padding: 9px 12px; border-radius: 6px; margin-bottom: 0.9rem; font-size: 0.88rem; }
 code { background: #e2e8f0; padding: 1px 5px; border-radius: 4px; font-size: 0.83rem; }
+pre code { background: transparent; color: inherit; padding: 0; border-radius: 0; font-size: inherit; }
 .subtabs { display: flex; gap: 6px; border-bottom: 2px solid #cbd5e1; margin-bottom: 1rem; }
 .subtabs a { text-decoration: none; padding: 8px 14px; font-weight: 600; font-size: 0.88rem; color: #475569; border-bottom: 3px solid transparent; margin-bottom: -2px; }
 .subtabs a.active { color: var(--brand); border-bottom-color: var(--brand-accent); }
