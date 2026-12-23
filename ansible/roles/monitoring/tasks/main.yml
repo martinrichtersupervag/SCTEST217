@@ -129,6 +129,7 @@
             "title": "DDS Isolation Guard (1 = active)",
             "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "options": { "colorMode": "background", "graphMode": "none", "textMode": "value", "text": { "valueSize": 42 } },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_isolation_guard_active{run_id=~\"$run_id\"})", "refId": "A" }
@@ -140,6 +141,7 @@
             "title": "RTPS Leaks on vmbr0 (must be 0)",
             "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "options": { "colorMode": "background", "graphMode": "none", "textMode": "value", "text": { "valueSize": 42 } },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_external_rtps_observed_total{run_id=~\"$run_id\"})", "refId": "A" }
@@ -151,6 +153,7 @@
             "title": "Isolation Mode (1 = strict)",
             "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "options": { "colorMode": "background", "graphMode": "none", "textMode": "value", "text": { "valueSize": 42 } },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "orange", "value": null }, { "color": "green", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_isolation_mode_strict{run_id=~\"$run_id\"})", "refId": "A" }
@@ -162,6 +165,7 @@
             "title": "Blocked Egress Attempts (DROP)",
             "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "options": { "colorMode": "background", "graphMode": "none", "textMode": "value", "text": { "valueSize": 42 } },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_leak_blocked_total{run_id=~\"$run_id\"})", "refId": "A" }
@@ -173,6 +177,7 @@
             "title": "DDS Participants",
             "gridPos": { "h": 4, "w": 6, "x": 0, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "options": { "colorMode": "background", "graphMode": "none", "textMode": "value", "text": { "valueSize": 42 } },
             "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } } },
             "targets": [
               { "expr": "max(dds_discovery_participants{run_id=~\"$run_id\"})", "refId": "A" }
@@ -184,6 +189,7 @@
             "title": "DDS DataWriters (PUB)",
             "gridPos": { "h": 4, "w": 6, "x": 6, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "options": { "colorMode": "background", "graphMode": "none", "textMode": "value", "text": { "valueSize": 42 } },
             "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "green" } } },
             "targets": [
               { "expr": "max(dds_discovery_writers{run_id=~\"$run_id\"})", "refId": "A" }
@@ -195,6 +201,7 @@
             "title": "DDS DataReaders (SUB)",
             "gridPos": { "h": 4, "w": 6, "x": 12, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "options": { "colorMode": "background", "graphMode": "none", "textMode": "value", "text": { "valueSize": 42 } },
             "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "purple" } } },
             "targets": [
               { "expr": "max(dds_discovery_readers{run_id=~\"$run_id\"})", "refId": "A" }
@@ -206,6 +213,7 @@
             "title": "QoS Mismatches",
             "gridPos": { "h": 4, "w": 6, "x": 18, "y": 4 },
             "datasource": { "type": "prometheus", "uid": "prometheus" },
+            "options": { "colorMode": "background", "graphMode": "none", "textMode": "value", "text": { "valueSize": 42 } },
             "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } } },
             "targets": [
               { "expr": "max(dds_qos_mismatch_count{run_id=~\"$run_id\"})", "refId": "A" }
