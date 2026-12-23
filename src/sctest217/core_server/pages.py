@@ -173,7 +173,10 @@ def render_dashboard_page(
       <div class="card" style="margin:0;"><b>CT 314 · Forgejo Git</b><br><small><code>192.168.0.243:3000</code></small><br><a class="btn small secondary" style="margin-top:8px;" href="http://192.168.0.243:3000" target="_blank">Otevřít Forgejo</a></div>
     </div>
 
-    <h2>Projekty &amp; Repozitáře</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:1.1rem 0 0.6rem;">
+      <h2 style="margin:0;">Projekty &amp; Repozitáře</h2>
+      <a class="btn small" href="/projects/new">➕ Nový projekt (Externí RDM / Testbed)</a>
+    </div>
     {proj_grid}
 
     <h2>Poslední testovací publikace (Zenodo Sandbox DOI)</h2>
@@ -239,6 +242,7 @@ def render_project_detail_page(
     runs_root: Optional[Path] = None,
     filters: Optional[Dict[str, str]] = None,
     toast_message: str = "",
+    jupyter_panel_html: str = "",
 ) -> str:
     """Kompletní přehled, filtry, KPI statistiky a export pro jeden projekt/repo (/projects/<id>)."""
     from sctest217.core_server.orchestrator_ui import _grafana_url
@@ -316,12 +320,15 @@ def render_project_detail_page(
         <h1 style="margin-bottom:2px;">📁 {html.escape(pid)} – {html.escape(project.get('title', ''))}</h1>
         <div style="font-size:0.86rem;color:#475569;">Repo: <code>{html.escape(project.get('repo_url') or '—')}</code> · Kolekce Kadi4Mat: <code>{html.escape(project.get('root_collection') or '—')}</code></div>
       </div>
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn" href="/projects/{html.escape(pid)}/upload">📤 Nahrát externí data</a>
         <a class="btn grafana" href="/runs?project={html.escape(pid)}">🚀 Spustit nový test</a>
         <a class="btn secondary" href="/projects/{html.escape(pid)}?export=csv&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export CSV</a>
         <a class="btn secondary" href="/projects/{html.escape(pid)}?export=md&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export Markdown</a>
       </div>
     </div>
+
+    {jupyter_panel_html}
 
     <div class="kpi-grid" style="margin-top:1rem;">
       <div class="kpi"><div class="kpi-label">Počet běhů</div><div class="kpi-val">{len(enriched)}</div><div class="kpi-sub">celkem v repu: {len(proj_runs)}</div></div>

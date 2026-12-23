@@ -49,3 +49,10 @@
   tags: [git, forgejo]
   roles:
     - role: forgejo
+
+- name: "7. Nasazení sdíleného JupyterLab serveru (:8888) na CT 315"
+  hosts: sctest217_jupyter_nodes
+  become: true
+  tags: [jupyter]
+  roles:
+    - role: jupyter_hub_lite

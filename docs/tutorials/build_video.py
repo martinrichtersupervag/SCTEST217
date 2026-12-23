@@ -337,6 +337,46 @@ def record_scene_video(
         return Path(video_obj.path()), load_trim_s
 
 
+def _resolve_kadi_url(
+    url_template: str,
+    spec: Dict[str, Any],
+    scene: Dict[str, Any],
+) -> str:
+    """Nahradí {{ core_url }}, {{ kadi_url }}, {{ jupyter_url }} a symbolická Kadi4Mat ID."""
+    import json
+    import urllib.request
+
+    vars_map = {
+        "core_url": os.environ.get("SCTEST217_CORE_URL", spec.get("core_url", "http://192.168.0.241:8501")).rstrip("/"),
+        "kadi_url": os.environ.get("SCTEST217_KADI_HOST", spec.get("kadi_url", "http://192.168.0.240")).rstrip("/"),
+        "jupyter_url": os.environ.get("SCTEST217_JUPYTER_URL", spec.get("jupyter_url", "http://192.168.0.244:8888")).rstrip("/"),
+        "grafana_url": os.environ.get("SCTEST217_GRAFANA_URL", spec.get("grafana_url", "http://192.168.0.242:3000")).rstrip("/"),
+    }
+    url = url_template
+    for k, v in vars_map.items():
+        url = url.replace("{{" + k + "}}", v).replace("{{ " + k + " }}", v)
+
+    pat = os.environ.get("KADI_PAT", "").strip()
+    if pat:
+        headers = {"Authorization": f"Bearer {pat}"}
+        for kind, key in (("records", "kadi_record_id"), ("collections", "kadi_collection_id")):
+            ident = scene.get(key)
+            if ident:
+                try:
+                    req = urllib.request.Request(
+                        f"{vars_map['kadi_url']}/api/{kind}/identifier/{ident}",
+                        headers=headers,
+                    )
+                    obj = json.loads(urllib.request.urlopen(req, timeout=5).read())
+                    if obj.get("id"):
+                        url = f"{vars_map['kadi_url']}/{kind}/{obj['id']}"
+                        if scene.get("kadi_tab"):
+                            url += f"?tab={scene['kadi_tab']}"
+                except Exception as exc:
+                    print(f"VAROVÁNÍ: Nelze přeložit {key}={ident}: {exc}", flush=True)
+    return url
+
+
 def build_from_storyboard(storyboard_path: Path) -> Path:
     spec = yaml.safe_load(storyboard_path.read_text(encoding="utf-8"))
     repo_root = storyboard_path.resolve().parents[3]
@@ -367,7 +407,7 @@ def build_from_storyboard(storyboard_path: Path) -> Path:
         for idx, scene in enumerate(spec.get("scenes", []), 1):
             sid = scene.get("id", f"scene_{idx:02d}")
             title = scene.get("title", sid)
-            url = scene["url"]
+            url = _resolve_kadi_url(str(scene.get("url", "")), spec, scene)
             narration = " ".join(str(scene["narration"]).split())
             print(f"[{idx}/{len(spec['scenes'])}] Scéna '{sid}': hlas + záznam {url}", flush=True)
 

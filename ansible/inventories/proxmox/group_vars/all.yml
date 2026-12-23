@@ -57,6 +57,18 @@ sctest217_core_containers:
     disk_gb: 10
     onboot: 1
     description: "SCTEST217 Git CT 314 - Lightweight Forgejo Git Server (:3000) for Offline Testbed Repos"
+  - ctid: 315
+    hostname: "sctest217-jupyter"
+    storage: "local-lvm"
+    ostemplate: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+    ip: "192.168.0.244"
+    cidr: "192.168.0.244/24"
+    cores: 2
+    memory: 1536
+    swap: 1024
+    disk_gb: 25
+    onboot: 1
+    description: "SCTEST217 JupyterLab CT 315 - Shared Analysis Server (:8888) & Papermill Runner"
 
 # Síťové adresy a porty sdíleného jádra
 kadi_ip: "192.168.0.240"
@@ -64,6 +76,7 @@ core_ip: "192.168.0.241"
 monitoring_ip: "192.168.0.242"
 git_ip: "192.168.0.243"
 git_port: 3000
+jupyter_ip: "192.168.0.244"
 
 kadi_port: 80
 zenodo_sandbox_port: 8095

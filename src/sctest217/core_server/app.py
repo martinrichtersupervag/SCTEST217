@@ -30,6 +30,12 @@ from sctest217.core_server.pages import (
     render_project_detail_page,
     render_users_page,
 )
+from sctest217.core_server.rdm_pages import (
+    jupyter_project_url,
+    render_jupyter_analysis_panel,
+    render_new_project_page,
+    render_upload_dataset_page,
+)
 from sctest217.core_server.tutorials import (
     render_tutorial_detail,
     render_tutorials_index,
@@ -288,7 +294,15 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 return
 
             if self.path == "/tutorials" or self.path == "/tutorials/" or self.path == "/guide":
-                self._send_html(200, render_tutorials_index(settings.kadi_host, settings.zenodo_url))
+                self._send_html(
+                    200,
+                    render_tutorials_index(
+                        settings.kadi_host,
+                        settings.zenodo_url,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                    ),
+                )
                 return
 
             if self.path.startswith("/tutorials/media/"):
@@ -327,7 +341,13 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
 
             if self.path.startswith("/tutorials/"):
                 mod_id = self.path.split("/tutorials/", 1)[1].strip("/").split("?", 1)[0]
-                page = render_tutorial_detail(mod_id, settings.kadi_host, settings.zenodo_url)
+                page = render_tutorial_detail(
+                    mod_id,
+                    settings.kadi_host,
+                    settings.zenodo_url,
+                    projects=registry.list_projects(),
+                    users=registry.list_users(),
+                )
                 if page:
                     self._send_html(200, page)
                 else:
@@ -362,6 +382,39 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 )
                 return
 
+            if self.path == "/projects/new" or self.path.startswith("/projects/new?"):
+                q = parse_qs(urlparse(self.path).query)
+                msg = (q.get("msg") or [""])[0].strip()
+                self._send_html(
+                    200,
+                    render_new_project_page(
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                        toast_message=msg,
+                    ),
+                )
+                return
+
+            if self.path.startswith("/projects/") and urlparse(self.path).path.endswith("/upload"):
+                parsed = urlparse(self.path)
+                pid = parsed.path[len("/projects/") : -len("/upload")].strip("/")
+                project = registry.get_project(pid)
+                if not project:
+                    self._send_json(404, {"error": f"Project '{pid}' not found"})
+                    return
+                q = parse_qs(parsed.query)
+                msg = (q.get("msg") or [""])[0].strip()
+                self._send_html(
+                    200,
+                    render_upload_dataset_page(
+                        project=project,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                        toast_message=msg,
+                    ),
+                )
+                return
+
             if self.path.startswith("/projects/"):
                 parsed = urlparse(self.path)
                 pid = parsed.path[len("/projects/") :].strip("/")
@@ -370,6 +423,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     self._send_json(404, {"error": f"Project '{pid}' not found"})
                     return
                 q = parse_qs(parsed.query)
+                msg = (q.get("msg") or [""])[0].strip()
                 f_ref = (q.get("repo_ref") or [""])[0].strip()
                 f_5g = (q.get("profile") or [""])[0].strip()
                 f_verdict = (q.get("verdict") or [""])[0].strip()
@@ -394,6 +448,29 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     self.end_headers()
                     self.wfile.write(body_bytes)
                     return
+                # Načti notebooky z CT 315 a Kadi4Mat záznamy projektu pro panel analýz
+                nbs: list[str] = []
+                b_recs: list[dict[str, Any]] = []
+                s_recs: list[dict[str, Any]] = []
+                try:
+                    import subprocess as _sp
+                    jip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244")
+                    out_nb = _sp.check_output(
+                        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2", "-o", "StrictHostKeyChecking=no", f"root@{jip}", f"ls -1 /workspace/{pid}/notebooks/*.ipynb 2>/dev/null || true"],
+                        text=True, stderr=_sp.DEVNULL, timeout=4,
+                    )
+                    nbs = [Path(x.strip()).name for x in out_nb.splitlines() if x.strip().endswith(".ipynb")]
+                except Exception:
+                    pass
+                try:
+                    from sctest217.sdk.client import TestbedClient
+                    active_pat = next((u.get("kadi_pat") for u in registry.list_users() if u.get("kadi_pat")), None)
+                    tb = TestbedClient(project_id=pid, kadi_pat=active_pat) if active_pat else TestbedClient(project_id=pid)
+                    b_recs = tb.list_records(layer="bronze", per_page=50)
+                    s_recs = tb.list_records(layer="silver", per_page=50)
+                except Exception:
+                    pass
+                j_panel = render_jupyter_analysis_panel(project, nbs, b_recs, s_recs)
                 self._send_html(
                     200,
                     render_project_detail_page(
@@ -403,6 +480,8 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         users=registry.list_users(),
                         runs_root=orch.work_root,
                         filters={"repo_ref": f_ref, "profile": f_5g, "verdict": f_verdict},
+                        toast_message=msg,
+                        jupyter_panel_html=j_panel,
                     ),
                 )
                 return
@@ -428,7 +507,207 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8") if length > 0 else ""
+            raw_bytes = self.rfile.read(length) if length > 0 else b""
+
+            if self.path.startswith("/ui/projects/") and self.path.endswith("/upload"):
+                pid = self.path[len("/ui/projects/") : -len("/upload")].strip("/")
+                project = registry.get_project(pid)
+                if not project:
+                    self._send_json(404, {"error": f"Project '{pid}' not found"})
+                    return
+                try:
+                    import hashlib
+                    import tempfile
+                    from email import policy as _ep
+                    from email.parser import BytesParser
+                    from sctest217.kadi.project_seed import slugify as _slugify
+                    from sctest217.sdk.client import TestbedClient
+
+                    ctype = self.headers.get("Content-Type", "")
+                    msg_obj = BytesParser(policy=_ep.default).parsebytes(
+                        f"Content-Type: {ctype}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8") + raw_bytes
+                    )
+                    fields: dict[str, list[str]] = {}
+                    uploads: list[tuple[str, bytes]] = []
+                    for part in msg_obj.iter_parts():
+                        name = part.get_param("name", header="Content-Disposition")
+                        fname = part.get_filename()
+                        if not name:
+                            continue
+                        payload = part.get_payload(decode=True) or b""
+                        if fname:
+                            uploads.append((Path(fname).name, payload))
+                        else:
+                            fields.setdefault(name, []).append(payload.decode("utf-8", errors="replace"))
+
+                    def _f(k: str, d: str = "") -> str:
+                        return (fields.get(k) or [d])[0].strip()
+
+                    title = _f("title", f"{pid} dataset")
+                    layer = _f("layer", "bronze").lower()
+                    if layer not in ("bronze", "silver"):
+                        layer = "bronze"
+                    ident = _f("identifier") or _slugify(f"{pid}-{layer}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}")[:50]
+                    is_valid = bool(fields.get("is_valid"))
+                    extras: list[dict[str, Any]] = [
+                        {"key": "operator", "type": "str", "value": _f("operator_username", "mrichter")},
+                        {"key": "is_valid", "type": "bool", "value": is_valid},
+                    ]
+                    if _f("sensor_model"):
+                        extras.append({"key": "sensor_model", "type": "str", "value": _f("sensor_model")})
+                    if _f("sampling_rate_hz"):
+                        extras.append({"key": "sampling_rate_hz", "type": "float", "value": float(_f("sampling_rate_hz")), "unit": "Hz"})
+                    if _f("temperature_c"):
+                        extras.append({"key": "temperature_c", "type": "float", "value": float(_f("temperature_c")), "unit": "°C"})
+                    if not is_valid and _f("invalid_reason"):
+                        extras.append({"key": "invalid_reason", "type": "str", "value": _f("invalid_reason")})
+                    if _f("extra_json"):
+                        extra_parsed = json.loads(_f("extra_json"))
+                        if isinstance(extra_parsed, list):
+                            extras.extend(extra_parsed)
+                    tags = [t.strip() for t in _f("tags").split(",") if t.strip()]
+
+                    with tempfile.TemporaryDirectory(prefix="sctest_up_") as td:
+                        tdir = Path(td)
+                        saved_files: list[Path] = []
+                        sums: list[str] = []
+                        for fname, data_b in uploads:
+                            fp = tdir / fname
+                            fp.write_bytes(data_b)
+                            saved_files.append(fp)
+                            sums.append(f"{hashlib.sha256(data_b).hexdigest()}  {fname}")
+                        if sums:
+                            sum_file = tdir / "SHA256SUMS.txt"
+                            sum_file.write_text("\n".join(sums) + "\n", encoding="utf-8")
+                            saved_files.append(sum_file)
+                        roc = {
+                            "@context": "https://w3id.org/ro/crate/1.1/context",
+                            "@graph": [
+                                {"@id": "ro-crate-metadata.json", "@type": "CreativeWork", "about": {"@id": "./"}},
+                                {
+                                    "@id": "./",
+                                    "@type": "Dataset",
+                                    "name": title,
+                                    "description": _f("description"),
+                                    "author": _f("operator_username", "mrichter"),
+                                    "dateCreated": datetime.now(timezone.utc).isoformat(),
+                                    "hasPart": [{"@id": f.name} for f in saved_files],
+                                },
+                            ],
+                        }
+                        roc_file = tdir / "ro-crate-metadata.json"
+                        roc_file.write_text(json.dumps(roc, indent=2, ensure_ascii=False), encoding="utf-8")
+                        saved_files.append(roc_file)
+
+                        active_pat = next((u.get("kadi_pat") for u in registry.list_users() if u.get("kadi_pat")), None)
+                        tb = TestbedClient(project_id=pid, kadi_pat=active_pat) if active_pat else TestbedClient(project_id=pid)
+                        if layer == "silver":
+                            tb.save_silver(files=saved_files, identifier=ident, title=title, extras=extras, tags=tags, description=_f("description"))
+                        else:
+                            tb.upload_bronze(files=saved_files, identifier=ident, title=title, extras=extras, tags=tags, description=_f("description"))
+
+                    self._send_redirect(f"/projects/{quote(pid)}?msg={quote(f'Nahráno do Kadi4Mat ({layer}): {ident} ({len(uploads)} souborů + SHA256 + RO-Crate).')}")
+                except Exception as exc:
+                    self._send_redirect(f"/projects/{quote(pid)}/upload?msg={quote(f'Chyba uploadu: {exc}')}")
+                return
+
+            raw = raw_bytes.decode("utf-8")
+
+            if self.path == "/ui/projects/new":
+                form = parse_qs(raw)
+                pid = (form.get("project_id") or [""])[0].strip().lower()
+                title = (form.get("title") or [pid])[0].strip()
+                profile = (form.get("profile") or ["external_rdm"])[0].strip()
+                desc = (form.get("description") or [""])[0].strip()
+                repo_url = (form.get("repo_url") or [""])[0].strip()
+                repo_ref = (form.get("repo_ref") or ["main"])[0].strip()
+                if not pid:
+                    self._send_redirect("/projects/new?msg=" + quote("Chybí ID projektu."))
+                    return
+                registry.upsert_project(
+                    project_id=pid,
+                    title=title,
+                    description=desc,
+                    profile=profile,
+                    jupyter_url=jupyter_project_url(pid),
+                    repo_url=repo_url,
+                    repo_ref=repo_ref,
+                )
+                notes = [f"Projekt '{pid}' zaregistrován."]
+                if form.get("seed_kadi"):
+                    try:
+                        from sctest217.kadi.client import KadiTestbedClient
+                        from sctest217.kadi.project_seed import seed_project
+                        active_pat = next((u.get("kadi_pat") for u in registry.list_users() if u.get("kadi_pat")), None)
+                        kc = KadiTestbedClient(pat=active_pat) if active_pat else KadiTestbedClient()
+                        seed_project(kc, project_id=pid, title=title, description=desc)
+                        notes.append("Kadi4Mat kolekce založeny.")
+                    except Exception as exc:
+                        notes.append(f"Kadi seed varování: {exc}")
+                if form.get("init_workspace"):
+                    try:
+                        import subprocess as _sp
+                        jip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244")
+                        _sp.run(
+                            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "StrictHostKeyChecking=no", f"root@{jip}", f"mkdir -p /workspace/{pid}/notebooks /workspace/{pid}/data"],
+                            timeout=6, check=False, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
+                        )
+                        notes.append("JupyterLab složka připravena.")
+                    except Exception:
+                        pass
+                self._send_redirect(f"/projects/{quote(pid)}?msg={quote(' '.join(notes))}")
+                return
+
+            if self.path.startswith("/ui/projects/") and self.path.endswith("/analyze"):
+                pid = self.path[len("/ui/projects/") : -len("/analyze")].strip("/")
+                form = parse_qs(raw)
+                nb_name = Path((form.get("notebook_path") or [""])[0].strip()).name
+                out_layer = (form.get("output_layer") or ["silver"])[0].strip().lower()
+                out_title = (form.get("output_title") or [f"{pid} analysis"])[0].strip()
+                out_id = (form.get("output_identifier") or [""])[0].strip() or f"{pid}-{out_layer[:4]}-{datetime.now(timezone.utc).strftime('%m%d%H%M%S')}"[:50]
+                in_recs = [x.strip() for x in (form.get("input_records") or []) if x.strip()]
+                params_raw = (form.get("params_json") or ["{}"])[0].strip() or "{}"
+                if not nb_name.endswith(".ipynb"):
+                    self._send_redirect(f"/projects/{quote(pid)}?msg={quote('Vyber platný .ipynb notebook.')}")
+                    return
+                try:
+                    import subprocess as _sp
+                    params = json.loads(params_raw)
+                    if not isinstance(params, dict):
+                        params = {}
+                    params.update({
+                        "PROJECT_ID": pid,
+                        "INPUT_RECORDS": in_recs,
+                        "OUTPUT_LAYER": out_layer,
+                        "OUTPUT_IDENTIFIER": out_id,
+                        "OUTPUT_TITLE": out_title,
+                    })
+                    jip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244")
+                    remote_py = (
+                        f"set -e; cd /workspace/{pid}; "
+                        f"OUT_NB=notebooks/executed_{out_id}_{nb_name}; "
+                        f"/opt/sctest217/.venv/bin/papermill 'notebooks/{nb_name}' \"$OUT_NB\" "
+                        f"-p PROJECT_ID '{pid}' -p OUTPUT_LAYER '{out_layer}' -p OUTPUT_IDENTIFIER '{out_id}' "
+                        f"|| /opt/sctest217/.venv/bin/jupyter nbconvert --to notebook --execute --output \"$OUT_NB\" 'notebooks/{nb_name}'; "
+                        f"/opt/sctest217/.venv/bin/python -c \""
+                        f"from sctest217 import TestbedClient; "
+                        f"tb = TestbedClient(project_id='{pid}'); "
+                        f"fn = tb.save_gold if '{out_layer}'=='gold' else tb.save_silver; "
+                        f"fn(identifier='{out_id}', title={json.dumps(out_title)}, derived_from={json.dumps(in_recs)}, notebook_path='$OUT_NB')"
+                        f"\""
+                    )
+                    res = _sp.run(
+                        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=no", f"root@{jip}", remote_py],
+                        capture_output=True, text=True, timeout=300,
+                    )
+                    if res.returncode == 0:
+                        self._send_redirect(f"/projects/{quote(pid)}?msg={quote(f'Analýza dokončena a uložena do {out_layer}: {out_id} (+ executed .ipynb & .html).')}")
+                    else:
+                        err = (res.stderr or res.stdout or "neznámá chyba")[-260:]
+                        self._send_redirect(f"/projects/{quote(pid)}?msg={quote(f'Analýza selhala: {err}')}")
+                except Exception as exc:
+                    self._send_redirect(f"/projects/{quote(pid)}?msg={quote(f'Chyba spuštění analýzy: {exc}')}")
+                return
 
             if self.path == "/ui/users":
                 form = parse_qs(raw)

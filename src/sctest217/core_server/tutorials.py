@@ -63,7 +63,14 @@ video{width:100%;max-height:560px;border-radius:10px;background:#000;margin:1rem
 """
 
 
-def render_tutorials_index(kadi_host: str, zenodo_url: str) -> str:
+def render_tutorials_index(
+    kadi_host: str,
+    zenodo_url: str,
+    projects: Optional[list] = None,
+    users: Optional[list] = None,
+) -> str:
+    from sctest217.core_server.ui_layout import render_shell
+
     cat = load_catalog()
     cards = []
     for mod in cat.get("modules", []):
@@ -76,36 +83,38 @@ def render_tutorials_index(kadi_host: str, zenodo_url: str) -> str:
             status_badge = '<span class="badge b-plan">🗓️ Plánovaná lekce</span>'
 
         cards.append(
-            f"""<div class="card">
+            f"""<div class="card" style="margin:0;display:flex;flex-direction:column;justify-content:space-between;">
               <div>
                 <div class="meta">
-                  <span class="badge b-cat">Lekce {html.escape(mod['number'])} • {html.escape(mod.get('category',''))}</span>
+                  <span class="badge" style="background:#e2e8f0;color:#1e293b;">Lekce {html.escape(mod['number'])} • {html.escape(mod.get('category',''))}</span>
                   {status_badge}
-                  <span style="color:#64748b;">{html.escape(mod.get('duration',''))}</span>
+                  <span style="color:#64748b;font-size:0.82rem;">{html.escape(mod.get('duration',''))}</span>
                 </div>
-                <h3>{html.escape(mod['title'])}</h3>
-                <p>{html.escape(mod.get('summary',''))}</p>
+                <h3 style="margin:0.45rem 0;">{html.escape(mod['title'])}</h3>
+                <p style="margin:0 0 0.9rem;color:#334155;font-size:0.9rem;">{html.escape(mod.get('summary',''))}</p>
               </div>
-              <div><a class="btn" href="/tutorials/{html.escape(mod['id'])}">Otevřít lekci →</a></div>
+              <div><a class="btn small" href="/tutorials/{html.escape(mod['id'])}">Otevřít lekci →</a></div>
             </div>"""
         )
 
     cards_html = "\n".join(cards) or "<p>Katalog lekcí je zatím prázdný.</p>"
-    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-    <title>{html.escape(cat.get('title', 'Výukový portál SCTEST217'))}</title>
-    <style>{_BASE_STYLE}</style></head><body>
-    <div class="nav">
-      <a href="/">← Zpět na SCTEST217 Dashboard</a>
-      <a class="sec" href="{html.escape(kadi_host)}" target="_blank">Kadi4Mat (:80)</a>
-      <a class="sec" href="{html.escape(zenodo_url)}" target="_blank">Zenodo Sandbox (:8095)</a>
-    </div>
+    body = f"""
     <h1>📚 {html.escape(cat.get('title', 'Výukový portál SCTEST217'))}</h1>
-    <p style="color:#475569;">{html.escape(cat.get('subtitle', ''))}</p>
-    <div class="grid">{cards_html}</div>
-    </body></html>"""
+    <p style="color:#475569;margin-top:-0.35rem;">{html.escape(cat.get('subtitle', ''))}</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(330px,1fr));margin-top:1rem;">{cards_html}</div>
+    """
+    return render_shell("Výukový portál", body, projects=projects, users=users, extra_head=f"<style>.b-vid{{background:#dcfce7;color:#166534;}}.b-txt{{background:#dbeafe;color:#1e40af;}}.b-plan{{background:#fef3c7;color:#92400e;}}</style>")
 
 
-def render_tutorial_detail(module_id: str, kadi_host: str, zenodo_url: str) -> Optional[str]:
+def render_tutorial_detail(
+    module_id: str,
+    kadi_host: str,
+    zenodo_url: str,
+    projects: Optional[list] = None,
+    users: Optional[list] = None,
+) -> Optional[str]:
+    from sctest217.core_server.ui_layout import render_shell
+
     cat = load_catalog()
     modules = cat.get("modules", [])
     idx = next((i for i, m in enumerate(modules) if m.get("id") == module_id), None)
@@ -122,7 +131,7 @@ def render_tutorial_detail(module_id: str, kadi_host: str, zenodo_url: str) -> O
             else ""
         )
         video_block = (
-            f'<video controls preload="metadata">'
+            f'<video controls preload="metadata" style="width:100%;max-height:560px;border-radius:10px;background:#000;margin:1rem 0;">'
             f'<source src="/tutorials/media/{html.escape(vid_file)}" type="video/mp4">'
             f"{track_html}Váš prohlížeč nepodporuje HTML5 video.</video>"
         )
@@ -135,49 +144,45 @@ def render_tutorial_detail(module_id: str, kadi_host: str, zenodo_url: str) -> O
         )
 
     steps_html = "\n".join(
-        f'<div class="step"><h3>{html.escape(s["heading"])}</h3><p style="margin:0;">{html.escape(s["text"])}</p></div>'
+        f'<div class="card" style="border-left:4px solid #0d9488;padding:0.85rem 1.05rem;">'
+        f'<h3 style="margin:0 0 0.3rem;font-size:1rem;">{html.escape(s["heading"])}</h3>'
+        f'<p style="margin:0;color:#334155;">{html.escape(s["text"])}</p></div>'
         for s in mod.get("steps", [])
     )
     code_html = (
-        f'<h2>Ukázkový kód / příkaz</h2><pre><code>{html.escape(mod["code_example"])}</code></pre>'
+        f'<h2>Ukázkový kód / příkaz</h2><pre style="background:#0f172a;color:#e2e8f0;padding:1rem;border-radius:8px;overflow-x:auto;font-size:0.86rem;"><code>{html.escape(mod["code_example"])}</code></pre>'
         if mod.get("code_example")
         else ""
     )
 
     prev_link = (
-        f'<a class="sec" href="/tutorials/{html.escape(modules[idx-1]["id"])}">← Lekce {html.escape(modules[idx-1]["number"])}</a>'
+        f'<a class="btn secondary" href="/tutorials/{html.escape(modules[idx-1]["id"])}">← Lekce {html.escape(modules[idx-1]["number"])}</a>'
         if idx > 0
         else ""
     )
     next_link = (
-        f'<a href="/tutorials/{html.escape(modules[idx+1]["id"])}">Lekce {html.escape(modules[idx+1]["number"])} →</a>'
+        f'<a class="btn" href="/tutorials/{html.escape(modules[idx+1]["id"])}">Lekce {html.escape(modules[idx+1]["number"])} →</a>'
         if idx + 1 < len(modules)
         else ""
     )
 
-    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-    <title>Lekce {html.escape(mod['number'])}: {html.escape(mod['title'])} – SCTEST217</title>
-    <style>{_BASE_STYLE}</style></head><body>
-    <div class="nav">
-      <a href="/tutorials">← Všechny výukové lekce</a>
-      <a class="sec" href="/">Dashboard</a>
-      <a class="sec" href="{html.escape(kadi_host)}" target="_blank">Kadi4Mat</a>
-      <a class="sec" href="{html.escape(zenodo_url)}" target="_blank">Zenodo Sandbox</a>
+    body = f"""
+    <div style="margin-bottom:0.8rem;"><a class="btn secondary small" href="/tutorials">← Všechny výukové lekce</a></div>
+    <div style="display:flex;gap:8px;align-items:center;font-size:0.84rem;color:#64748b;">
+      <span class="badge" style="background:#e2e8f0;color:#1e293b;">Lekce {html.escape(mod['number'])} • {html.escape(mod.get('category',''))}</span>
+      <span>Délka: {html.escape(mod.get('duration',''))}</span>
     </div>
-    <div class="meta">
-      <span class="badge b-cat">Lekce {html.escape(mod['number'])} • {html.escape(mod.get('category',''))}</span>
-      <span style="color:#64748b;">Délka: {html.escape(mod.get('duration',''))}</span>
-    </div>
-    <h1 style="margin-top:0.5rem;">{html.escape(mod['title'])}</h1>
+    <h1 style="margin-top:0.4rem;">{html.escape(mod['title'])}</h1>
     <p style="color:#334155;">{html.escape(mod.get('summary',''))}</p>
     {video_block}
     <h2>Postup krok za krokem</h2>
     {steps_html}
     {code_html}
-    <div class="nav" style="margin-top:2rem;justify-content:space-between;">
+    <div style="margin-top:1.5rem;display:flex;justify-content:space-between;">
       <div>{prev_link}</div><div>{next_link}</div>
     </div>
-    </body></html>"""
+    """
+    return render_shell(f"Lekce {mod['number']}: {mod['title']}", body, projects=projects, users=users)
 
 
 def resolve_media_file(filename: str) -> Optional[Tuple[Path, str]]:

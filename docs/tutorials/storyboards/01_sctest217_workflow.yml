@@ -4,33 +4,37 @@ module_id: "01-sctest217-workflow"
 output_video: "docs/tutorials/videos/01_sctest217_workflow.mp4"
 voice: "cs-CZ-AntoninNeural"
 resolution: "1920x1080"
+core_url: "http://192.168.0.241:8501"
+kadi_url: "http://192.168.0.240"
+jupyter_url: "http://192.168.0.244:8888"
 kadi_login_url: "http://192.168.0.240/login"
 
 scenes:
   - id: "01_dashboard"
     title: "1. SCTEST217 Core – Přehled testbedu K217"
-    url: "http://192.168.0.241:8501/"
+    url: "{{ core_url }}/"
     narration: >
       Vítejte v univerzálním vědeckém testbedu SCTEST217 katedry K217.
-      Na hlavní obrazovce vidíme rozcestník na sdílené jádro: Kadi4Mat pro FAIR správu dat,
-      lokální Zenodo Sandbox pro testovací přidělování DOI a seznam samostatných projektových instancí.
+      Horní menu propojuje oba režimy práce: externí laboratorní měření jako Icaros 48
+      i automatizovaný testbed 5Gtestbed, včetně Kadi4Mat, sdíleného JupyterLabu a Zenodo Sandboxu.
     actions:
       - wait: 1.2
       - highlight:
-          selector: ".links"
-          label: "Rozcestník na Kadi4Mat, Zenodo Sandbox a Výuku"
+          selector: ".topbar"
+          label: "Horní menu: Testy, Infrastruktura, Služby, Správa"
         hold: 4.0
       - scroll_by: 360
         duration_s: 2.2
         label: "Posouváme na seznam projektů"
       - highlight:
-          selector: "table:nth-of-type(2)"
-          label: "Registrované projekty (např. Icaros 48)"
+          selector: ".kpi-grid"
+          label: "Přehled běhů, projektů a operátorů"
         hold: 4.5
 
   - id: "02_kadi_bronze"
     title: "2. Vrstva 01 Bronze – neměnná surová data v Kadi4Mat"
-    url: "http://192.168.0.240/collections"
+    url: "{{ kadi_url }}/collections"
+    kadi_collection_id: "proj-icaros48"
     narration: >
       Veškerá data jsou uložena v Kadi4Mat ve strukturovaných kolekcích projektu.
       Vrstva Bronze uchovává původní neměnná měření z přístrojů spolu s fyzikálními metadaty a jednotkami.
@@ -42,12 +46,12 @@ scenes:
         hold: 5.0
 
   - id: "03_jupyter_silver"
-    title: "3. Projektový JupyterLab – analýza a uložení do 02 Silver"
-    url: "http://192.168.0.245:8888/lab?token=sctest217"
+    title: "3. Sdílený JupyterLab (CT 315) – analýza a uložení do 02 Silver"
+    url: "{{ jupyter_url }}/lab/tree/icaros48/notebooks?token=sctest217"
     narration: >
-      Každý vědecký projekt, například Icaros 48, má vlastní izolovaný kontejner s JupyterLabem.
-      Zde spouštíme čištění časové osy, analytické notebooky a výsledky ukládáme přes balíček sctest217
-      zpět do vrstvy Silver s automatickou vazbou na původní surový záznam.
+      Každý vědecký projekt má vlastní pracovní složku ve sdíleném JupyterLabu na CT 315.
+      Zdrojové notebooky jsou verzovány ve Forgejo Gitu a výsledky se ukládají zpět do Kadi4Mat
+      včetně vyhodnoceného notebooku, HTML reportu a automatické vazby na surová data.
     actions:
       - wait: 2.5
       - highlight:
@@ -57,7 +61,7 @@ scenes:
 
   - id: "04_zenodo_doi"
     title: "4. Testovací zveřejnění a přidělení DOI (Zenodo Sandbox)"
-    url: "http://192.168.0.240:8095/"
+    url: "{{ kadi_url }}:8095/"
     narration: >
       Hotový datový balíček zabalíme do standardu RO-Crate se SHA-256 kontrolními součty
       a odešleme do lokálního Zenodo Sandboxu. Ten ověří metadata a přidělí testovací DOI,

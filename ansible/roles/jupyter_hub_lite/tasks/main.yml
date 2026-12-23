@@ -1,0 +1,102 @@
+---
+# Sdílený lehký JupyterLab server pro SCTEST217 (CT 315: sctest217-jupyter, 192.168.0.244:8888)
+# Obsluhuje všechny projekty v oddělených složkách /workspace/<project_id>/
+# + bezhlavé spouštění notebooků přes papermill / nbconvert (in: bronze/silver -> out: silver/gold).
+
+- name: "Instalace systémových závislostí (python3, venv, git, pandoc)"
+  ansible.builtin.apt:
+    name:
+      - python3
+      - python3-venv
+      - python3-pip
+      - git
+      - curl
+      - rsync
+      - ca-certificates
+    state: present
+    update_cache: true
+
+- name: "Vytvoření adresářové struktury pro sdílený JupyterLab"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ sctest217_src_dir }}"
+    - "/workspace"
+    - "/etc/sctest217"
+
+- name: "Synchronizace zdrojového kódu SCTEST217 SDK do CT 315"
+  ansible.builtin.shell: |
+    rsync -a --delete --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
+      -e "ssh -o StrictHostKeyChecking=no" \
+      "{{ playbook_dir }}/../../" "root@{{ ansible_host }}:{{ sctest217_src_dir }}/"
+  delegate_to: localhost
+
+- name: "Vytvoření /etc/sctest217/jupyter.env"
+  ansible.builtin.copy:
+    dest: /etc/sctest217/jupyter.env
+    mode: "0600"
+    content: |
+      SCTEST217_KADI_HOST=http://{{ kadi_ip | default('192.168.0.240') }}
+      SCTEST217_KADI_PAT={{ vault_kadi_pat | default('') }}
+      SCTEST217_ZENODO_URL=http://{{ kadi_ip | default('192.168.0.240') }}:{{ zenodo_sandbox_port | default(8095) }}
+      SCTEST217_ZENODO_TOKEN={{ vault_zenodo_sandbox_token | default('sctest217_zenodo_sandbox_token') }}
+      SCTEST217_CORE_URL=http://{{ core_ip | default('192.168.0.241') }}:{{ core_port | default(8501) }}
+      SCTEST217_GIT_URL=http://{{ git_ip | default('192.168.0.243') }}:{{ git_port | default(3000) }}
+      KADI_HOST=http://{{ kadi_ip | default('192.168.0.240') }}
+      KADI_PAT={{ vault_kadi_pat | default('') }}
+
+- name: "Instalace Python prostředí, JupyterLab, papermill, nbconvert a sctest217 SDK"
+  ansible.builtin.shell: |
+    set -e
+    if [ ! -d /opt/sctest217/.venv ]; then
+      python3 -m venv /opt/sctest217/.venv
+      /opt/sctest217/.venv/bin/pip install -q --upgrade pip
+    fi
+    /opt/sctest217/.venv/bin/pip install -q -e "{{ sctest217_src_dir }}[notebook]"
+    /opt/sctest217/.venv/bin/pip install -q papermill nbconvert ipywidgets PyWavelets openpyxl scapy
+  changed_when: false
+
+- name: "Konfigurace systemd služby sctest217-jupyter.service (:{{ project_jupyter_port | default(8888) }})"
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/sctest217-jupyter.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=SCTEST217 Shared JupyterLab Server (CT 315)
+      After=network.target
+
+      [Service]
+      Type=simple
+      WorkingDirectory=/workspace
+      EnvironmentFile=-/etc/sctest217/jupyter.env
+      ExecStart=/opt/sctest217/.venv/bin/jupyter lab \
+        --ip=0.0.0.0 \
+        --port={{ project_jupyter_port | default(8888) }} \
+        --no-browser \
+        --allow-root \
+        --ServerApp.root_dir=/workspace \
+        --ServerApp.token={{ vault_jupyter_token | default('sctest217') }} \
+        --ServerApp.allow_remote_access=True \
+        --ServerApp.trust_xheaders=True
+      Restart=always
+      RestartSec=3
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: "Spuštění a povolení služby sctest217-jupyter"
+  ansible.builtin.systemd:
+    name: sctest217-jupyter
+    state: restarted
+    enabled: true
+    daemon_reload: true
+
+- name: "Čekání na dostupnost JupyterLab (:{{ project_jupyter_port | default(8888) }})"
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ project_jupyter_port | default(8888) }}"
+    state: started
+    delay: 2
+    timeout: 60

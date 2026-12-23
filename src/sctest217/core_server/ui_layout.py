@@ -197,8 +197,11 @@ def render_shell(
     zenodo_url = os.environ.get("SCTEST217_ZENODO_URL", "http://192.168.0.240:8095").rstrip("/")
     mon_ip = os.environ.get("SCTEST217_MONITORING_HOST", "192.168.0.242")
     git_ip = os.environ.get("SCTEST217_GIT_HOST", "192.168.0.243")
+    jup_ip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244")
+    jup_tok = os.environ.get("SCTEST217_JUPYTER_TOKEN", "sctest217")
     grafana_url = f"http://{mon_ip}:3000/d/sctest217_runs/sctest217-digital-shadow-runs"
     forgejo_url = f"http://{git_ip}:3000"
+    jupyter_url = f"http://{jup_ip}:8888/lab?token={jup_tok}"
 
     proj_links = ""
     if projects:
@@ -251,6 +254,7 @@ def render_shell(
           <div class="dd-sep"></div>
           <div class="dd-hdr">Projekty / Repozitáře</div>
           {proj_links}
+          <a href="/projects/new">➕ Registrovat nový projekt (RDM / Testbed)</a>
           <div class="dd-sep"></div>
           <a href="/compare">⚖️ Porovnání běhů vedle sebe</a>
           <a href="/runs/history">📜 Globální historie všech běhů</a>
@@ -269,6 +273,7 @@ def render_shell(
         <button type="button">Služby &amp; API ▾</button>
         <div class="dd-menu">
           <div class="dd-hdr">Externí platformy</div>
+          <a href="{jupyter_url}" target="_blank">🔬 JupyterLab – Analýzy (:8888)</a>
           <a href="{grafana_url}" target="_blank">📊 Grafana – Monitoring (:3000)</a>
           <a href="{kadi_url}" target="_blank">📦 Kadi4Mat – FAIR RDM (:80)</a>
           <a href="{forgejo_url}" target="_blank">🦊 Forgejo – Lokální Git (:3000)</a>

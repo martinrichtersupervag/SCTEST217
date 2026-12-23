@@ -20,7 +20,7 @@ dev = [
     "pytest>=7.4.0",
 ]
 notebook = [
-    "numpy<2",
+    "numpy>=1.26",
     "scipy>=1.11.0",
     "pandas>=2.0.0",
     "matplotlib>=3.7.0",
