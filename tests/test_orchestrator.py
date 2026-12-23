@@ -289,7 +289,15 @@ def test_core_server_orchestrator_http_endpoints(tmp_path: Path) -> None:
             assert "field-5g-van" in body
         with urllib.request.urlopen(f"{base}/runs") as resp:
             assert resp.status == 200
-            assert "Orchestrátor" in resp.read().decode("utf-8")
+            body_runs = resp.read().decode("utf-8")
+            assert "Spustit test" in body_runs
+            assert "SCTEST217 · K217" in body_runs
+        with urllib.request.urlopen(f"{base}/users") as resp:
+            assert resp.status == 200
+            assert "Operátoři" in resp.read().decode("utf-8")
+        with urllib.request.urlopen(f"{base}/compare") as resp:
+            assert resp.status == 200
+            assert "Porovnání běhů" in resp.read().decode("utf-8")
 
         # 5. Spuštění a klonování (opakování) běhu s novým názvem
         run_req = urllib.request.Request(

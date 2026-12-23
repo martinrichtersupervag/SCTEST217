@@ -23,6 +23,13 @@ from sctest217.core_server.orchestrator_ui import (
     render_runs_page,
     render_targets_page,
 )
+from sctest217.core_server.pages import (
+    export_project_runs,
+    render_compare_page,
+    render_dashboard_page,
+    render_project_detail_page,
+    render_users_page,
+)
 from sctest217.core_server.tutorials import (
     render_tutorial_detail,
     render_tutorials_index,
@@ -327,100 +334,94 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     self._send_json(404, {"error": "Tutorial module not found"})
                 return
 
+            if self.path == "/users" or self.path.startswith("/users?"):
+                q = parse_qs(urlparse(self.path).query)
+                msg = (q.get("msg") or [""])[0].strip()
+                self._send_html(
+                    200,
+                    render_users_page(
+                        users=registry.list_users(),
+                        projects=registry.list_projects(),
+                        toast_message=msg,
+                    ),
+                )
+                return
+
+            if self.path == "/compare" or self.path.startswith("/compare?"):
+                q = parse_qs(urlparse(self.path).query)
+                selected = [x.strip() for x in (q.get("runs") or []) if x.strip()]
+                self._send_html(
+                    200,
+                    render_compare_page(
+                        runs=registry.list_test_runs(limit=100),
+                        selected_ids=selected,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                        runs_root=orch.work_root,
+                    ),
+                )
+                return
+
+            if self.path.startswith("/projects/"):
+                parsed = urlparse(self.path)
+                pid = parsed.path[len("/projects/") :].strip("/")
+                project = registry.get_project(pid)
+                if not project:
+                    self._send_json(404, {"error": f"Project '{pid}' not found"})
+                    return
+                q = parse_qs(parsed.query)
+                f_ref = (q.get("repo_ref") or [""])[0].strip()
+                f_5g = (q.get("profile") or [""])[0].strip()
+                f_verdict = (q.get("verdict") or [""])[0].strip()
+                exp_fmt = (q.get("export") or [""])[0].strip().lower()
+                all_runs = registry.list_test_runs(limit=200)
+                if exp_fmt in ("csv", "md"):
+                    proj_runs = [
+                        r for r in all_runs
+                        if r.get("project_id") == pid
+                        and (not f_ref or str(r.get("repo_ref") or "") == f_ref)
+                        and (not f_5g or str(r.get("network_5g_profile") or "") == f_5g)
+                        and (not f_verdict or str(r.get("compliance_verdict") or "") == f_verdict)
+                    ]
+                    payload, ctype = export_project_runs(pid, proj_runs, orch.work_root, fmt=exp_fmt)
+                    body_bytes = payload.encode("utf-8")
+                    ext = "md" if exp_fmt == "md" else "csv"
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Disposition", f'attachment; filename="{pid}_runs.{ext}"')
+                    self.send_header("Content-Length", str(len(body_bytes)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(body_bytes)
+                    return
+                self._send_html(
+                    200,
+                    render_project_detail_page(
+                        project=project,
+                        runs=all_runs,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                        runs_root=orch.work_root,
+                        filters={"repo_ref": f_ref, "profile": f_5g, "verdict": f_verdict},
+                    ),
+                )
+                return
+
             if self.path == "/" or self.path.startswith("/?"):
-                projects = registry.list_projects()
-                pubs = registry.list_publications()
-                users = registry.list_users()
-                p_rows_list = []
-                for p in projects:
-                    j_link = (
-                        f'<a href="{html.escape(p["jupyter_url"])}" target="_blank">JupyterLab</a>'
-                        if p["jupyter_url"]
-                        else "—"
-                    )
-                    p_rows_list.append(
-                        f"<tr><td><b>{html.escape(p['project_id'])}</b></td>"
-                        f"<td>{html.escape(p['title'])}</td>"
-                        f"<td><code>{html.escape(p['root_collection'])}</code></td>"
-                        f"<td>{p['ctid'] or '—'}</td>"
-                        f"<td>{html.escape(p['ip'] or '—')}</td>"
-                        f"<td>{j_link}</td></tr>"
-                    )
-                p_rows = "\n".join(p_rows_list) or "<tr><td colspan='6'>Zatím nejsou registrovány žádné projekty</td></tr>"
-
-                u_rows = "\n".join(
-                    f"<tr><td><b>{html.escape(u['username'])}</b></td>"
-                    f"<td>{html.escape(u['displayname'])}</td>"
-                    f"<td>{html.escape(u['email'])}</td>"
-                    f"<td>{u['kadi_user_id'] or '—'}</td>"
-                    f"<td>{'Ano' if u['is_sysadmin'] else 'Ne'}</td>"
-                    f"<td><code>{html.escape((u['kadi_pat'][:12] + '…') if u.get('kadi_pat') else '—')}</code></td></tr>"
-                    for u in users
-                ) or "<tr><td colspan='6'>Zatím nejsou založeni žádní uživatelé přes SCTEST217 Core</td></tr>"
-
-                pub_rows = "\n".join(
-                    f"<tr><td><b>{html.escape(pub['project_id'])}</b></td>"
-                    f"<td>{html.escape(pub['title'])}</td>"
-                    f"<td><code>{html.escape(pub['doi'])}</code></td>"
-                    f"<td>{html.escape(pub['layer'])}</td>"
-                    f"<td>{html.escape(pub['published_at'][:19])}</td></tr>"
-                    for pub in pubs
-                ) or "<tr><td colspan='5'>Zatím žádné testovací DOI publikace</td></tr>"
-
-                page = f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-                <title>SCTEST217 – Scientific Testbed K217</title>
-                <style>
-                body{{font-family:system-ui,sans-serif;max-width:1150px;margin:2rem auto;padding:0 1rem;color:#0f172a;}}
-                .links a{{display:inline-block;margin-right:1rem;padding:8px 14px;background:#0f172a;color:#fff;text-decoration:none;border-radius:6px;}}
-                .card{{background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:1rem 1.2rem;margin:1.2rem 0;}}
-                .form-row{{display:flex;flex-wrap:wrap;gap:10px;align-items:center;}}
-                input[type=text],input[type=email],input[type=password]{{padding:7px 10px;border:1px solid #94a3b8;border-radius:5px;min-width:170px;}}
-                button{{padding:8px 14px;background:#2563eb;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:600;}}
-                button:hover{{background:#1d4ed8;}}
-                table{{border-collapse:collapse;width:100%;margin-top:0.8rem;margin-bottom:2rem;}}
-                th,td{{border:1px solid #cbd5e1;padding:8px 10px;text-align:left;}}
-                th{{background:#1e293b;color:#fff;}} code{{background:#f1f5f9;padding:2px 6px;border-radius:4px;}}
-                </style></head><body>
-                <h1>SCTEST217 – Scientific Testbed (Katedra K217)</h1>
-                <div class="links">
-                  <a href="/config" style="background:#7c3aed;">⚙️ Konfigurace sestav &amp; sítí</a>
-                  <a href="/runs" style="background:#059669;">🚀 Orchestrátor testů &amp; Compliance</a>
-                  <a href="/targets" style="background:#0284c7;">🖥️ Registrované počítače (PVE/RPi)</a>
-                  <a href="/tutorials" style="background:#2563eb;">📚 Výukový portál &amp; Návody K217</a>
-                  <a href="{html.escape(settings.kadi_host)}" target="_blank">Kadi4Mat (FAIR RDM)</a>
-                  <a href="{html.escape(settings.zenodo_url)}" target="_blank">Lokální Zenodo Sandbox (DOI)</a>
-                  <a href="/api/v1/environments">API: Prostředí</a>
-                  <a href="/api/v1/targets">API: Cíle</a>
-                  <a href="/api/v1/runs">API: Běhy</a>
-                </div>
-
-                <h2>Uživatelé K217 &amp; automatické propojení s Kadi4Mat</h2>
-                <div class="card">
-                  <form method="POST" action="/ui/users" class="form-row">
-                    <input type="text" name="username" placeholder="Username (např. mrichter)" required>
-                    <input type="text" name="displayname" placeholder="Celé jméno (Martin Richter)" required>
-                    <input type="email" name="email" placeholder="E-mail (martin.richter2@unob.cz)" required>
-                    <input type="password" name="password" placeholder="Heslo do Kadi4Mat (povinné, min. 8 znaků)" minlength="8" required>
-                    <label><input type="checkbox" name="is_sysadmin" value="1"> Sysadmin</label>
-                    <button type="submit">Založit / Synchronizovat uživatele + PAT v Kadi4Mat</button>
-                  </form>
-                  <p style="font-size:0.88em;color:#475569;margin:0.6rem 0 0;">
-                    Vytvoří uživatele v Kadi4Mat (pokud ještě neexistuje), automaticky vygeneruje API PAT token,
-                    založí FAIR kolekce registrovaných projektů a promítne PAT do jejich LXC kontejnerů (nic se neukládá do Gitu).
-                  </p>
-                </div>
-                <table><thead><tr><th>Username</th><th>Jméno</th><th>E-mail</th><th>Kadi ID</th><th>Sysadmin</th><th>PAT (náhled)</th></tr></thead>
-                <tbody>{u_rows}</tbody></table>
-
-                <h2>Registrované vědecké projekty</h2>
-                <table><thead><tr><th>ID projektu</th><th>Název</th><th>Kadi4Mat kolekce</th><th>LXC CTID</th><th>IP</th><th>Prostředí</th></tr></thead>
-                <tbody>{p_rows}</tbody></table>
-
-                <h2>Testovací publikace (Zenodo Sandbox DOI)</h2>
-                <table><thead><tr><th>Projekt</th><th>Název publikace</th><th>Přidělené DOI</th><th>Vrstva</th><th>Datum</th></tr></thead>
-                <tbody>{pub_rows}</tbody></table>
-                </body></html>"""
-                self._send_html(200, page)
+                q = parse_qs(urlparse(self.path).query)
+                msg = (q.get("msg") or [""])[0].strip()
+                self._send_html(
+                    200,
+                    render_dashboard_page(
+                        projects=registry.list_projects(),
+                        runs=registry.list_test_runs(limit=100),
+                        pubs=registry.list_publications(),
+                        users=registry.list_users(),
+                        kadi_host=settings.kadi_host,
+                        zenodo_url=settings.zenodo_url,
+                        toast_message=msg,
+                    ),
+                )
                 return
 
             self._send_json(404, {"error": "Not found"})

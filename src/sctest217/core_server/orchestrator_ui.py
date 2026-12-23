@@ -5,6 +5,8 @@ from __future__ import annotations
 import html
 from typing import Any, Dict, List
 
+from sctest217.core_server.ui_layout import render_shell
+
 
 _BASE_STYLE = """
 body{font-family:system-ui,sans-serif;max-width:1240px;margin:2rem auto;padding:0 1rem;color:#0f172a;}
@@ -111,17 +113,12 @@ def render_config_page(
     msg_html = f"<div class='card' style='border-color:#2563eb;'>{html.escape(message)}</div>" if message else ""
     form_title = f"Upravit prostředí '{ed['env_id']}'" if ed.get("env_id") else "Přidat nové prostředí / HW sestavu a síťové zapojení"
 
-    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-    <title>Konfigurace sestav &amp; sítí – SCTEST217</title>
-    <style>{_BASE_STYLE}</style></head><body>
-    <h1>SCTEST217 – Konfigurace HW sestav, lokalit a způsobu síťového zapojení</h1>
-    <div class="nav">
-      <a href="/">← Přehled SCTEST217</a>
-      <a href="/config" class="active">⚙️ Konfigurace sestav &amp; sítí</a>
-      <a href="/targets">🖥️ Registrované počítače &amp; SSH</a>
-      <a href="/runs">🚀 Orchestrátor testů &amp; Compliance</a>
+    body = f"""
+    <h1>⚙️ Infrastruktura – HW sestavy &amp; síťové zapojení</h1>
+    <div class="subtabs">
+      <a href="/config" class="active">HW sestavy &amp; sítě</a>
+      <a href="/targets">Registrované počítače &amp; SSH</a>
     </div>
-    {msg_html}
     <div class="card">
       <h3>{html.escape(form_title)}</h3>
       <form method="POST" action="/ui/config">
@@ -150,7 +147,8 @@ def render_config_page(
       <thead><tr><th>ID / Název</th><th>IP plán (Mgmt / DDS)</th><th>Připojení</th><th>Směrování / Router</th><th>Izolace</th><th>Uzly</th><th>Akce</th></tr></thead>
       <tbody>{rows}</tbody>
     </table>
-    </body></html>"""
+    """
+    return render_shell("Konfigurace sestav & sítí", body, toast_message=message)
 
 
 def render_targets_page(
@@ -191,17 +189,12 @@ def render_targets_page(
         else ""
     )
 
-    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-    <title>Registrované cíle &amp; SSH bootstrap – SCTEST217</title>
-    <style>{_BASE_STYLE}</style></head><body>
-    <h1>SCTEST217 – Registr výpočetních cílů &amp; inicializace SSH klíčů</h1>
-    <div class="nav">
-      <a href="/">← Přehled SCTEST217</a>
-      <a href="/config">⚙️ Konfigurace sestav &amp; sítí</a>
-      <a href="/targets" class="active">🖥️ Registrované počítače &amp; SSH</a>
-      <a href="/runs">🚀 Orchestrátor testů &amp; Compliance</a>
+    body = f"""
+    <h1>🖥️ Infrastruktura – Registrované počítače &amp; SSH bootstrap</h1>
+    <div class="subtabs">
+      <a href="/config">HW sestavy &amp; sítě</a>
+      <a href="/targets" class="active">Registrované počítače &amp; SSH</a>
     </div>
-    {msg_html}
     {pubkey_html}
     <div class="card">
       <h3>Přidat / aktualizovat výpočetní uzel (Proxmox, RPi, Banana Pi, OpenWrt router)</h3>
@@ -245,7 +238,8 @@ def render_targets_page(
       <thead><tr><th>ID cíle / OS</th><th>Prostředí</th><th>Typ</th><th>Mgmt IP / SSH stav</th><th>DDS IP / rozhraní</th><th>HW zdroje</th><th>Inicializace SSH &amp; HW</th></tr></thead>
       <tbody>{rows}</tbody>
     </table>
-    </body></html>"""
+    """
+    return render_shell("Registrované počítače & SSH", body, toast_message=message)
 
 
 def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:
@@ -392,12 +386,11 @@ def render_run_log_page(
         else ""
     )
 
-    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-    <title>Log běhu {rid} – SCTEST217</title>
-    <style>{_BASE_STYLE}</style></head><body>
+    body = f"""
     <h1>Log běhu: <code>{rid}</code></h1>
     <div class="nav">
-      <a href="/runs">← Zpět na seznam běhů</a>
+      <a href="/runs">← Zpět na frontu</a>
+      <a href="/projects/{html.escape(run['project_id'])}">📁 Projekt {html.escape(run['project_id'])}</a>
       <a href="{_grafana_url(run)}" target="_blank" style="background:#059669;">📊 Otevřít v Grafaně</a>
       <a href="/runs?clone={rid}" style="background:#475569;">🔁 Zkopírovat / Opakovat</a>
       <a href="/api/v1/runs/{rid}" target="_blank">JSON API</a>
@@ -431,7 +424,8 @@ def render_run_log_page(
     <h2>Orchestrátor log</h2>
     <pre style="background:#0f172a;color:#e2e8f0;padding:12px;border-radius:6px;overflow-x:auto;font-size:0.82rem;white-space:pre-wrap;">{html.escape(run.get('log_excerpt') or '—')}</pre>
     {extra_sections}
-    </body></html>"""
+    """
+    return render_shell(f"Log běhu {rid}", body)
 
 
 def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) -> str:
@@ -490,15 +484,8 @@ def render_runs_history_page(runs: List[Dict[str, Any]]) -> str:
     """Samostatná stránka s kompletní historií všech testovacích běhů (/runs/history)."""
     active_states = {"QUEUED", "SCHEDULED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
     rows = _build_run_rows_html(runs, active_states)
-    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-    <title>Historie všech běhů – SCTEST217</title>
-    <style>{_BASE_STYLE}</style></head><body>
-    <h1>SCTEST217 – Kompletní historie testovacích běhů ({len(runs)})</h1>
-    <div class="nav">
-      <a href="/">← Přehled SCTEST217</a>
-      <a href="/runs">🚀 Orchestrátor testů</a>
-      <a href="/runs/history" class="active">📜 Všechny běhy ({len(runs)})</a>
-    </div>
+    body = f"""
+    <h1>📜 Kompletní historie testovacích běhů ({len(runs)})</h1>
     <table>
       <thead><tr><th>RUN ID / Akce</th><th>Test / Operátor / Slot</th><th>DDS &amp; 5G / PCAP</th><th>Délka</th><th>Stav</th><th>Compliance</th><th>Kadi4Mat (01-bronze)</th></tr></thead>
       <tbody>{rows}</tbody>
@@ -513,7 +500,8 @@ def render_runs_history_page(runs: List[Dict[str, Any]]) -> str:
       }} catch (e) {{}}
     }}
     </script>
-    </body></html>"""
+    """
+    return render_shell("Historie všech běhů", body)
 
 
 def _collect_repo_branches(projects: List[Dict[str, Any]], override_url: str = "") -> List[str]:
@@ -578,13 +566,10 @@ def render_runs_page(
 
     active_states = {"QUEUED", "SCHEDULED", "PROVISIONING", "DEPLOYING", "ISOLATING", "RUNNING", "COLLECTING", "ARCHIVING", "ANALYZING", "CLEANING_UP"}
     has_active = any(r["state"] in active_states for r in runs)
-    auto_refresh = ""
 
-    # Na hlavní stránce /runs zobrazíme jen aktivní/plánované + max 5 posledních dokončených; celá historie je na /runs/history
+    # Na /runs zobrazujeme pouze aktivní běhy a FIFO frontu; kompletní historie je na /projects/<id> a /runs/history
     active_runs = [r for r in runs if r["state"] in active_states]
-    recent_done = [r for r in runs if r["state"] not in active_states][:5]
-    visible_runs = active_runs + recent_done
-    run_rows = _build_run_rows_html(visible_runs, active_states)
+    run_rows = _build_run_rows_html(active_runs, active_states) if active_runs else "<tr><td colspan='7'>Žádné aktivní ani naplánované běhy. Kompletní výsledky najdeš v <a href='/projects/5gtestbed'>📁 detailu projektu</a> nebo v <a href='/runs/history'>📜 historii</a>.</td></tr>"
 
     default_dur = int(cl.get("duration_planned_s", 60))
     dur_d, dur_rem = divmod(default_dur, 86400)
@@ -594,48 +579,62 @@ def render_runs_page(
     form_heading = (
         f"🔁 Opakování běhu '{cl['run_id']}' – zadej nový název (konfigurace zkopírována)"
         if cl.get("run_id")
-        else "Nový automatizovaný testovací běh (Ansible + kapacitní preflight)"
+        else "Spuštění nového testu (3 logické kroky)"
     )
-    msg_html = f"<div class='card' style='border-color:#2563eb;'>{html.escape(message)}</div>" if message else ""
     lw_checked = " checked" if (cl.get("preflight") or {}).get("lightweight_ram") else ""
+    proj_shortcuts = " · ".join(
+        f'<a href="/projects/{html.escape(p["project_id"])}">📁 {html.escape(p["project_id"])}</a>'
+        for p in projects
+    ) or '<a href="/projects/5gtestbed">📁 5gtestbed</a>'
 
-    return f"""<!doctype html><html lang="cs"><head><meta charset="utf-8">
-    {auto_refresh}
-    <title>Orchestrátor testů &amp; Compliance – SCTEST217</title>
-    <style>{_BASE_STYLE}</style></head><body>
-    <h1>SCTEST217 – Řídicí stránka orchestrátoru &amp; DDS Compliance</h1>
-    <div class="nav">
-      <a href="/">← Přehled SCTEST217</a>
-      <a href="/config">⚙️ Konfigurace sestav &amp; sítí</a>
-      <a href="/targets">🖥️ Registrované počítače &amp; SSH</a>
-      <a href="/runs" class="active">🚀 Orchestrátor testů &amp; Compliance</a>
-      <a href="/runs/history" target="_blank" style="background:#475569;">📜 Všechny běhy ({len(runs)}) ↗</a>
-    </div>
-    {msg_html}
+    body = f"""
+    <h1>🚀 Spustit test &amp; Aktivní fronta</h1>
     <div class="card">
       <h3>{html.escape(form_heading)}</h3>
       <form id="runForm" method="POST" action="/ui/runs">
         <input type="hidden" name="parent_run_id" value="{html.escape(cl.get('run_id', ''))}">
+
         <fieldset>
-          <legend>Základní údaje testu</legend>
+          <legend><span class="step-num">1</span>Kontext &amp; Zdrojový kód</legend>
           <div class="grid">
+            <label>Operátor (KDO) <select name="operator_username" data-sync-operator="1">{user_opts}</select></label>
             <label>Projekt Kadi4Mat <select name="project_id">{proj_opts}</select></label>
-            <label>Operátor (KDO) <select name="operator_username">{user_opts}</select></label>
-            <label>Název testu <input name="title" value="{html.escape(default_title)}" placeholder="např. URLLC 5QI 82 compliance" required></label>
             <label>Prostředí / HW sestava
               <select name="site_profile">
                 {_env_options_html(environments or [], selected=cl.get('site_profile', ''))}
               </select>
             </label>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Zdrojový kód a životní cyklus testu</legend>
-          <div class="grid">
             <label>Git repozitář projektu (volitelné, přepíše výchozí) <input id="repo_url_input" name="repo_url" value="{html.escape(cl.get('repo_url', ''))}" placeholder="http://192.168.0.243:3000/mrichter/5gtestbed.git" onchange="refreshRepoBranches()" onblur="refreshRepoBranches()"></label>
             <label>Git větev / tag / SHA
               <input name="repo_ref" list="repo_ref_list" value="{html.escape(cl.get('repo_ref', ''))}" placeholder="master / decosis-full / tag / SHA" autocomplete="off">
               <datalist id="repo_ref_list">{''.join(f'<option value="{html.escape(b)}">' for b in _collect_repo_branches(projects, cl.get('repo_url', '')))}</datalist>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend><span class="step-num">2</span>Výpočetní sestava &amp; Identifikace běhu</legend>
+          <div class="grid">
+            <label style="grid-column:1 / -1;">Název testu <input name="title" value="{html.escape(default_title)}" placeholder="např. ICMT Campaign – 5QI 82 URLLC compliance" required></label>
+            <label>dds-node <select name="target_dds_nodes">{_target_opts(cl_roles.get('dds_nodes', ''))}</select></label>
+            <label>ros2-node <select name="target_ros2_nodes">{_target_opts(cl_roles.get('ros2_nodes', ''))}</select></label>
+            <label>gateway-node <select name="target_gateway_nodes">{_target_opts(cl_roles.get('gateway_nodes', ''))}</select></label>
+            <label>monitor-node <select name="target_monitoring_nodes">{_target_opts(cl_roles.get('monitoring_nodes', ''))}</select></label>
+            <label>Chování po skončení testu
+              <select name="teardown_policy">{_sel_opts(list(TEARDOWN_LABELS.items()), cl.get('teardown_policy', 'destroy_nodes'))}</select>
+            </label>
+          </div>
+          <div style="margin-top:0.75rem;display:flex;gap:18px;flex-wrap:wrap;align-items:center;">
+            <label style="flex-direction:row;align-items:center;"><input type="checkbox" name="lightweight_ram" value="1"{lw_checked}> Odlehčený RAM profil (pro 8 GB stroje)</label>
+            <label style="flex-direction:row;align-items:center;" title="Ve výchozím stavu se další test na stejném stroji zařadí do fronty FIFO. Zaškrtni jen na silném serveru (např. Dell R430 64 GB RAM)."><input type="checkbox" name="allow_parallel" value="1"> Povolit paralelní slot na stejném serveru (jinak čeká ve frontě FIFO)</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend><span class="step-num">3</span>Parametry experimentu, Časování &amp; Spuštění</legend>
+          <div class="grid">
+            <label style="grid-column:1 / -1;">Popis záměru / hypotéza (uloží se do hlavičky Kadi4Mat a RO-Crate)
+              <input name="description" value="{html.escape(str(cl.get('description', '')))}" placeholder="např. Očekávaný vliv změny 5QI 82 -> 5QI 9 při RELIABLE DDS na P99 latenci a ztrátovost">
             </label>
             <label>Délka testu (d / h / m / s)
               <input type="hidden" id="duration_planned_s" name="duration_planned_s" value="{default_dur}">
@@ -649,30 +648,19 @@ def render_runs_page(
                 <button type="button" class="small secondary" onclick="setDurationPreset(60)">1m</button>
                 <button type="button" class="small secondary" onclick="setDurationPreset(600)">10m</button>
                 <button type="button" class="small secondary" onclick="setDurationPreset(3600)">1h</button>
-                <button type="button" class="small secondary" onclick="setDurationPreset(18000)">5h</button>
+                <button type="button" class="small secondary" onclick="setDurationPreset(10800)">3h</button>
                 <button type="button" class="small secondary" onclick="setDurationPreset(86400)">24h</button>
                 <code id="dur_total_txt">celkem: {default_dur} s</code>
               </span>
             </label>
             <label>Opakovat test (×)
-              <input type="number" name="repeat_count" value="1" min="1" max="100" title="Při >1 se k názvu přidá #1/N, #2/N ... a testy poběží sekvenčně za sebou.">
+              <input type="number" name="repeat_count" value="1" min="1" max="100" title="Při >1 se k názvu přidá #1/N, #2/N ... a testy poběží sekvenčně.">
               <small style="font-weight:400;color:#64748b;">Přidá #1/N, #2/N… k názvu</small>
             </label>
             <label>Plánovaný start (volitelné)
               <input type="datetime-local" name="scheduled_at" title="Prázdné = spustit ihned">
               <small style="font-weight:400;color:#64748b;">Prázdné = ihned (fronta FIFO)</small>
             </label>
-            <label>Chování po skončení testu
-              <select name="teardown_policy">{_sel_opts(list(TEARDOWN_LABELS.items()), cl.get('teardown_policy', 'destroy_nodes'))}</select>
-            </label>
-            <label style="grid-column:1 / -1;">Popis / záměr testu (OME – uloží se do hlavičky Kadi4Mat a RO-Crate)
-              <input name="description" value="{html.escape(str(cl.get('description', '')))}" placeholder="např. Ověření QoS RELIABLE/TRANSIENT_LOCAL na 5QI 82 URLLC pro ISO 23247 Digital Shadow">
-            </label>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Parametry DDS, 5G QoS a záznamu</legend>
-          <div class="grid">
             <label>DDS Vendor
               <select name="dds_vendor">{_sel_opts([('CycloneDDS','CycloneDDS'),('FastDDS','FastDDS'),('ConnextDDS','RTI Connext DDS'),('CoreDX','CoreDX')], cl.get('dds_vendor', 'CycloneDDS'))}</select>
             </label>
@@ -689,30 +677,17 @@ def render_runs_page(
               <select name="qos_durability">{_sel_opts([('TRANSIENT_LOCAL','TRANSIENT_LOCAL'),('VOLATILE','VOLATILE')], cl_qos.get('durability', 'TRANSIENT_LOCAL'))}</select>
             </label>
           </div>
+          <p style="margin:1rem 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="secondary" onclick="checkPreflight()">🔍 Ověřit kapacitu (Preflight)</button>
+            <button type="submit">▶ Zařadit / Spustit test</button>
+            {'<a href="/runs" style="margin-left:6px;">Zrušit kopii</a>' if cl.get('run_id') else ''}
+          </p>
+          <pre id="preflightOut" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;display:none;"></pre>
         </fieldset>
-        <fieldset>
-          <legend>Přiřazení rolí na registrované počítače (Proxmox LXC / Raspberry Pi / Server / OpenWrt)</legend>
-          <div class="grid">
-            <label>dds-node <select name="target_dds_nodes">{_target_opts(cl_roles.get('dds_nodes', ''))}</select></label>
-            <label>ros2-node <select name="target_ros2_nodes">{_target_opts(cl_roles.get('ros2_nodes', ''))}</select></label>
-            <label>gateway-node <select name="target_gateway_nodes">{_target_opts(cl_roles.get('gateway_nodes', ''))}</select></label>
-            <label>monitor-node <select name="target_monitoring_nodes">{_target_opts(cl_roles.get('monitoring_nodes', ''))}</select></label>
-          </div>
-        </fieldset>
-        <div style="margin-top:0.8rem;display:flex;gap:18px;flex-wrap:wrap;align-items:center;">
-          <label style="flex-direction:row;align-items:center;"><input type="checkbox" name="lightweight_ram" value="1"{lw_checked}> Odlehčený RAM profil (pro 8 GB stroje)</label>
-          <label style="flex-direction:row;align-items:center;" title="Ve výchozím stavu se další test na stejném stroji zařadí do fronty FIFO a počká na dokončení běžícího testu. Zaškrtni jen na silném serveru (např. Dell R430 64 GB RAM), pokud chceš běžet dva sloty současně."><input type="checkbox" name="allow_parallel" value="1"> Povolit paralelní slot na stejném serveru (jinak čeká ve frontě FIFO)</label>
-        </div>
-        <p style="margin-top:0.9rem;">
-          <button type="button" class="secondary" onclick="checkPreflight()">🔍 Ověřit kapacitu (RAM / HDD / max. doba)</button>
-          <button type="submit">▶ Spustit test přes Ansible a archivovat do Kadi4Mat</button>
-          {'<a href="/runs" style="margin-left:10px;">Zrušit kopii</a>' if cl.get('run_id') else ''}
-        </p>
-        <pre id="preflightOut" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;display:none;"></pre>
       </form>
     </div>
 
-    <h2>Aktivní a poslední běhy <small style="font-weight:400;font-size:0.9rem;">(<a href="/runs/history" target="_blank">↗ Otevřít celou historii všech {len(runs)} běhů na nové stránce</a>)</small></h2>
+    <h2>Aktivní běhy &amp; FIFO fronta ({len(active_runs)}) <small style="font-weight:400;font-size:0.86rem;margin-left:10px;">Dokončené testy: {proj_shortcuts} · <a href="/runs/history">📜 Globální historie ({len(runs)})</a></small></h2>
     <table>
       <thead><tr><th>RUN ID / Akce</th><th>Test / Operátor / Slot</th><th>DDS &amp; 5G / PCAP</th><th>Délka</th><th>Stav</th><th>Compliance</th><th>Kadi4Mat (01-bronze)</th></tr></thead>
       <tbody>{run_rows}</tbody>
@@ -859,4 +834,5 @@ def render_runs_page(
       box.textContent = JSON.stringify(d, null, 2);
     }}
     </script>
-    </body></html>"""
+    """
+    return render_shell("Spustit test & Aktivní fronta", body, projects=projects, users=users, toast_message=message)
