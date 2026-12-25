@@ -26,10 +26,11 @@ CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://redis:6
 ELASTICSEARCH_HOSTS = [os.environ.get("ELASTICSEARCH_HOST", "http://search:9200")]
 ELASTICSEARCH_ENABLE_FALLBACK = True
 
-# Web / Static assets / Cookies (HTTP deployment)
+# Web / Static assets / Cookies (HTTP + HTTPS behind reverse proxy)
 USE_X_SENDFILE = False
 SESSION_COOKIE_SECURE = False
 LOCALE_COOKIE_SECURE = False
+PROXY_FIX_HEADERS = {"x_for": 1, "x_proto": 1, "x_host": 1}
 
 # Authentication
 AUTH_PROVIDERS = [
