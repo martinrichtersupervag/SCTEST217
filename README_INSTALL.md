@@ -34,13 +34,35 @@ For day-to-day scientific and web UI usage, see [`README.md`](README.md). For CL
 
 ### Initial Setup on `hermes` (Debian 13 `trixie`)
 
-On a fresh Proxmox node without an enterprise subscription, install `git` using `debian.sources` (to avoid `401 Unauthorized` from `enterprise.proxmox.com`):
+On a fresh Proxmox node without an enterprise subscription, install `git` (and optionally `mkcert` + `libnss3-tools` for generating TLS certificates directly on Linux) using `debian.sources` (to avoid `401 Unauthorized` from `enterprise.proxmox.com`):
 
 ```bash
 apt-get update -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/debian.sources -o Dir::Etc::sourceparts=/dev/null
-apt-get install -y -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/debian.sources -o Dir::Etc::sourceparts=/dev/null git
+apt-get install -y -qq -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/debian.sources -o Dir::Etc::sourceparts=/dev/null git mkcert libnss3-tools
 git clone https://github.com/martinrichtersupervag/SCTEST217.git /root/SCTEST217
 ```
+
+#### Generating TLS Certificates on Linux (`hermes`)
+```bash
+# 1. Create local CA (export rootCA.pem from `mkcert -CAROOT` to trust on client PCs)
+mkcert -install
+
+# 2. Proxmox Web UI certificate (optional, replaces default cert without SAN)
+mkdir -p /etc/sctest217/tls && chmod 700 /etc/sctest217/tls
+mkcert -cert-file /etc/sctest217/tls/pve-hermes.pem -key-file /etc/sctest217/tls/pve-hermes-key.pem 192.168.0.232 hermes
+pvenode cert set /etc/sctest217/tls/pve-hermes.pem /etc/sctest217/tls/pve-hermes-key.pem --force --restart
+
+# 3. Shared multi-SAN certificate for core containers CT 311–315
+mkcert -cert-file /etc/sctest217/tls/sctest217.pem -key-file /etc/sctest217/tls/sctest217-key.pem \
+  192.168.0.240 sctest217-kadi \
+  192.168.0.241 sctest217-core \
+  192.168.0.242 sctest217-monitoring \
+  192.168.0.243 sctest217-git \
+  192.168.0.244 sctest217-jupyter
+chmod 644 /etc/sctest217/tls/sctest217.pem && chmod 600 /etc/sctest217/tls/sctest217-key.pem
+```
+
+> Copy `rootCA.pem` from the path printed by `mkcert -CAROOT` (typically `/root/.local/share/mkcert/rootCA.pem`) to student/admin workstations and import it into the OS/browser Trusted Root Certification Authorities store.
 
 ---
 
