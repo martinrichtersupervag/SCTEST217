@@ -184,7 +184,7 @@ def render_targets_page(
             f"<td>{html.escape(t['target_type'])}</td>"
             f"<td><code>{html.escape(t['mgmt_ip'])}:{int(t.get('ssh_port', 22) or 22)}</code> ({html.escape(t['ssh_user'])})<br><span class='badge badge-{html.escape(st)}'>{html.escape(st)}</span></td>"
             f"<td><code>{html.escape(t['dds_ip'] or 'dynamicky (slot)')}</code> / {html.escape(t['dds_iface'])}</td>"
-            f"<td>{html.escape(t['arch'])}<br><small>{t['cpu_cores']} vCPU / {t['ram_total_mb']} MB / {t['disk_free_gb']} GB free</small></td>"
+            f"<td>{html.escape(t['arch'])}<br><small>{t['cpu_cores']} vCPU / {t['ram_total_mb']} MB / {t['disk_free_gb']} z {t.get('disk_total_gb') or t['disk_free_gb']} GB volno</small></td>"
             f"<td>{actions}</td>"
             f"</tr>"
         )

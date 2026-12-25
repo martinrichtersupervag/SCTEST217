@@ -42,10 +42,16 @@ def probe_target_resources_ssh(
 ) -> Optional[Dict[str, Any]]:
     """Živě ověří dostupnou RAM, volný disk a počet CPU jader na cílovém uzlu přes SSH."""
     cmd = (
+        "export PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH\"; "
+        "DISK_KB=$(if command -v pvesm >/dev/null 2>&1; then "
+        "pvesm status 2>/dev/null | awk 'NR>1 && $3==\"active\" && ($6+0)>m {m=$6+0} END {printf \"%.0f\", m+0}'; "
+        "else df -Pk 2>/dev/null | awk 'NR>1 && $1 ~ \"^/dev/\" && ($4+0)>m {m=$4+0} END {printf \"%.0f\", m+0}'; fi); "
+        "[ -z \"$DISK_KB\" ] || [ \"$DISK_KB\" = \"0\" ] && DISK_KB=$(df -Pk / | awk 'NR==2 {print $4}'); "
+        "DISK_GB=$(awk -v k=\"$DISK_KB\" 'BEGIN {printf \"%.1f\", (k*1024)/1000000000}'); "
         "echo CPU=$(nproc) "
         "RAM_TOTAL=$(free -m | awk '/^Mem:/ {print $2}') "
         "RAM_AVAIL=$(free -m | awk '/^Mem:/ {print $7}') "
-        "DISK_FREE=$(df -BG / | awk 'NR==2 {gsub(\"G\",\"\",$4); print $4}')"
+        "DISK_FREE=$DISK_GB"
     )
     try:
         out = subprocess.check_output(

@@ -45,10 +45,23 @@ ARCH="$(uname -m 2>/dev/null || echo unknown)"
 CPU="$(nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)"
 RAM_KB="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
 RAM_MB=$((RAM_KB / 1024))
-DISK_TOTAL_KB="$(df -k / 2>/dev/null | awk 'NR==2 {print $2}' || echo 0)"
-DISK_TOTAL_GB="$(awk -v k="$DISK_TOTAL_KB" 'BEGIN {printf "%.1f", k/1048576}' 2>/dev/null || echo 0)"
-DISK_FREE_KB="$(df -k / 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
-DISK_FREE_GB="$(awk -v k="$DISK_FREE_KB" 'BEGIN {printf "%.1f", k/1048576}' 2>/dev/null || echo 0)"
+DISK_TOTAL_KB="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $2}' || echo 0)"
+DISK_FREE_KB="$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
+if command -v pvesm >/dev/null 2>&1; then
+  PVE_DISK="$(pvesm status 2>/dev/null | awk 'NR>1 && $3=="active" && ($4+0)>max {max=$4+0; free=$6+0} END {if (max>0) printf "%.0f %.0f", max, free}')"
+  if [ -n "$PVE_DISK" ]; then
+    DISK_TOTAL_KB="$(echo "$PVE_DISK" | awk '{print $1}')"
+    DISK_FREE_KB="$(echo "$PVE_DISK" | awk '{print $2}')"
+  fi
+else
+  BIG_DISK="$(df -Pk 2>/dev/null | awk 'NR>1 && $1 ~ "^/dev/" && ($2+0)>max {max=$2+0; free=$4+0} END {if (max>0) printf "%.0f %.0f", max, free}')"
+  if [ -n "$BIG_DISK" ]; then
+    DISK_TOTAL_KB="$(echo "$BIG_DISK" | awk '{print $1}')"
+    DISK_FREE_KB="$(echo "$BIG_DISK" | awk '{print $2}')"
+  fi
+fi
+DISK_TOTAL_GB="$(awk -v k="$DISK_TOTAL_KB" 'BEGIN {printf "%.1f", (k*1024)/1000000000}' 2>/dev/null || echo 0)"
+DISK_FREE_GB="$(awk -v k="$DISK_FREE_KB" 'BEGIN {printf "%.1f", (k*1024)/1000000000}' 2>/dev/null || echo 0)"
 IFACE="$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}')"
 [ -z "$IFACE" ] && IFACE="eth0"
 OS_INFO="$( (grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null || grep '^DISTRIB_DESCRIPTION=' /etc/openwrt_release 2>/dev/null || uname -sr) | head -n 1 | cut -d= -f2- | tr -d '"' )"
