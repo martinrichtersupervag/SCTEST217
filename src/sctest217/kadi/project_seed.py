@@ -120,6 +120,7 @@ def seed_project(
     )
 
     layers = [
+        (f"{proj_root_id}-00-notebooks", f"{proj_title} – 00 Notebooks (Zdrojové .ipynb šablony)", ["notebooks", f"project:{slug}"]),
         (f"{proj_root_id}-01-bronze", f"{proj_title} – 01 Bronze (Surová data)", ["bronze", f"project:{slug}"]),
         (f"{proj_root_id}-02-silver", f"{proj_title} – 02 Silver (Vyčištěná data & Analýzy)", ["silver", f"project:{slug}"]),
         (f"{proj_root_id}-03-gold", f"{proj_title} – 03 Gold (Datasety, Modely & Publikace)", ["gold", f"project:{slug}"]),

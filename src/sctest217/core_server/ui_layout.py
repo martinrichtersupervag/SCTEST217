@@ -206,17 +206,25 @@ def render_shell(
     forgejo_url = f"https://{git_ip}"
     jupyter_url = f"https://{jup_ip}/lab?token={jup_tok}"
 
-    proj_links = ""
+    rdm_links = ""
+    testbed_links = ""
     proj_opts = ""
     if projects:
         for p in projects:
             pid = html.escape(str(p.get("project_id", "")))
-            pname = html.escape(str(p.get("name") or pid))
-            proj_links += f'<a href="/projects/{pid}" data-proj-link="{pid}">📁 {pid} – {pname}</a>'
-            proj_opts += f'<option value="{pid}">{pid}</option>'
+            pname = html.escape(str(p.get("name") or p.get("title") or pid))
+            is_tb = str(p.get("profile") or "external_rdm").strip().lower() == "ansible_testbed"
+            icon = "🚀" if is_tb else "📁"
+            link_html = f'<a href="/projects/{pid}" data-proj-link="{pid}">{icon} {pid} – {pname}</a>'
+            rdm_links += link_html
+            if is_tb:
+                testbed_links += link_html
+            proj_opts += f'<option value="{pid}">{icon} {pid}</option>'
     else:
-        proj_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(zatím žádný projekt)</span>'
+        rdm_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(zatím žádný projekt)</span>'
         proj_opts = '<option value="">(žádný projekt)</option>'
+    if not testbed_links:
+        testbed_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(žádný testbed projekt)</span>'
 
     user_opts = ""
     u_list = users or []
@@ -254,13 +262,22 @@ def render_shell(
       <a class="brand" href="/"><span class="brand-dot"></span>SCTEST217 · K217</a>
 
       <div class="dd">
+        <button type="button">Projekty ▾</button>
+        <div class="dd-menu">
+          <div class="dd-hdr">Všechny projekty (RDM &amp; data)</div>
+          {rdm_links}
+          <div class="dd-sep"></div>
+          <a href="/projects/new">➕ Registrovat nový projekt (RDM / Testbed)</a>
+        </div>
+      </div>
+
+      <div class="dd">
         <button type="button">Testy ▾</button>
         <div class="dd-menu">
           <a href="/runs">🚀 Spustit test &amp; Aktivní fronta</a>
           <div class="dd-sep"></div>
-          <div class="dd-hdr">Projekty / Repozitáře</div>
-          {proj_links}
-          <a href="/projects/new">➕ Registrovat nový projekt (RDM / Testbed)</a>
+          <div class="dd-hdr">Testbed projekty (simulace)</div>
+          {testbed_links}
           <div class="dd-sep"></div>
           <a href="/compare">⚖️ Porovnání běhů vedle sebe</a>
           <a href="/runs/history">📜 Globální historie všech běhů</a>

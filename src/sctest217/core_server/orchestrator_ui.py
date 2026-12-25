@@ -552,11 +552,15 @@ def render_runs_page(
             for t in targets
         )
 
+    testbed_projects = [
+        p for p in projects
+        if str(p.get("profile") or "external_rdm").strip().lower() == "ansible_testbed"
+    ]
     proj_opts = "\n".join(
         f'<option value="{html.escape(p["project_id"])}"{" selected" if p["project_id"] == cl.get("project_id") else ""}>'
         f'{html.escape(p["project_id"])} – {html.escape(p["title"])}</option>'
-        for p in projects
-    ) or '<option value="5gtestbed">5gtestbed (výchozí)</option>'
+        for p in testbed_projects
+    ) or '<option value="">(nejdříve zaregistrujte testbed projekt v Projekty → Nový)</option>'
 
     user_opts = "\n".join(
         f'<option value="{html.escape(u["username"])}"{" selected" if u["username"] == cl.get("operator_username") else ""}>'
@@ -589,9 +593,9 @@ def render_runs_page(
     )
     lw_checked = " checked" if (cl.get("preflight") or {}).get("lightweight_ram") else ""
     proj_shortcuts = " · ".join(
-        f'<a href="/projects/{html.escape(p["project_id"])}">📁 {html.escape(p["project_id"])}</a>'
-        for p in projects
-    ) or '<a href="/projects/5gtestbed">📁 5gtestbed</a>'
+        f'<a href="/projects/{html.escape(p["project_id"])}">🚀 {html.escape(p["project_id"])}</a>'
+        for p in testbed_projects
+    ) or '<a href="/projects/new">➕ Registrovat testbed projekt</a>'
 
     body = f"""
     <h1>🚀 Spustit test &amp; Aktivní fronta</h1>

@@ -314,22 +314,36 @@ def render_project_detail_page(
         for k, lbl in [("", "Všechny verdikty"), ("PASS", "PASS"), ("WARN", "WARN"), ("FAIL", "FAIL")]
     )
 
-    body = f"""
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-      <div>
-        <h1 style="margin-bottom:2px;">📁 {html.escape(pid)} – {html.escape(project.get('title', ''))}</h1>
-        <div style="font-size:0.86rem;color:#475569;">Repo: <code>{html.escape(project.get('repo_url') or '—')}</code> · Kolekce Kadi4Mat: <code>{html.escape(project.get('root_collection') or '—')}</code></div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a class="btn" href="/projects/{html.escape(pid)}/upload">📤 Nahrát externí data</a>
-        <a class="btn grafana" href="/runs?project={html.escape(pid)}">🚀 Spustit nový test</a>
-        <a class="btn secondary" href="/projects/{html.escape(pid)}?export=csv&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export CSV</a>
-        <a class="btn secondary" href="/projects/{html.escape(pid)}?export=md&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export Markdown</a>
+    is_testbed = str(project.get("profile") or "external_rdm").strip().lower() == "ansible_testbed"
+    repo_meta = (
+        f'Repo: <code>{html.escape(project.get("repo_url") or "—")}</code> · '
+        if (is_testbed or project.get("repo_url"))
+        else 'Režim: <code>Externí data (RDM, notebooky v Kadi4Mat)</code> · '
+    )
+    action_buttons = (
+        f'<a class="btn" href="/projects/{html.escape(pid)}/upload">📤 Nahrát externí data</a>'
+        + (f'<a class="btn grafana" href="/runs?project={html.escape(pid)}">🚀 Spustit nový test</a>' if is_testbed else "")
+        + (
+            f'<a class="btn secondary" href="/projects/{html.escape(pid)}?export=csv&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export CSV</a>'
+            f'<a class="btn secondary" href="/projects/{html.escape(pid)}?export=md&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export Markdown</a>'
+            if is_testbed
+            else ""
+        )
+    )
+    medallion_html = f"""
+    <div class="card" style="background:#f0fdfa;border-color:#99f6e4;margin-top:1rem;">
+      <div style="font-size:0.88rem;color:#115e59;">
+        <b>Medailonová struktura projektu v Kadi4Mat (<code>{html.escape(project.get('root_collection') or f'proj-{pid}')}</code>):</b>
+        <code>00-notebooks</code> (zdrojové .ipynb šablony) →
+        <code>01-bronze</code> (surová data) →
+        <code>02-silver</code> (analýzy &amp; výsledky) →
+        <code>03-gold</code> (finální dataset / DOI).
+        Tento projekt nemá připojenou testbed/simulační infrastrukturu.
       </div>
     </div>
-
-    {jupyter_panel_html}
-
+    """
+    testbed_section_html = (
+        f"""
     <div class="kpi-grid" style="margin-top:1rem;">
       <div class="kpi"><div class="kpi-label">Počet běhů</div><div class="kpi-val">{len(enriched)}</div><div class="kpi-sub">celkem v repu: {len(proj_runs)}</div></div>
       <div class="kpi"><div class="kpi-label">PASS / WARN / FAIL</div><div class="kpi-val"><span style="color:#166534;">{pass_cnt}</span> / <span style="color:#854d0e;">{warn_cnt}</span> / <span style="color:#991b1b;">{fail_cnt}</span></div><div class="kpi-sub">compliance verdikty</div></div>
@@ -358,6 +372,24 @@ def render_project_detail_page(
         <tbody>{"".join(rows) or "<tr><td colspan='9'>Žádné testy neodpovídají zvolenému filtru.</td></tr>"}</tbody>
       </table>
     </form>
+        """
+        if is_testbed
+        else medallion_html
+    )
+
+    body = f"""
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <h1 style="margin-bottom:2px;">{'🚀' if is_testbed else '📁'} {html.escape(pid)} – {html.escape(project.get('title', ''))}</h1>
+        <div style="font-size:0.86rem;color:#475569;">{repo_meta}Kolekce Kadi4Mat: <code>{html.escape(project.get('root_collection') or '—')}</code></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        {action_buttons}
+      </div>
+    </div>
+
+    {jupyter_panel_html}
+    {testbed_section_html}
     """
     return render_shell(f"Projekt {pid}", body, projects=projects, users=users, toast_message=toast_message)
 

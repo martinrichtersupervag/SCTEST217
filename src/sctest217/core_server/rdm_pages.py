@@ -13,18 +13,36 @@ from typing import Any, Dict, List
 from sctest217.core_server.ui_layout import render_shell
 
 
+def project_capabilities(project: Dict[str, Any]) -> Dict[str, bool]:
+    """Určí schopnosti projektu podle jeho profilu (jediný zdroj pravdy pro UI).
+
+    - external_rdm: pouze externí data + JupyterLab + 00-notebooks v Kadi4Mat (bez testbedu/orchestrace).
+    - ansible_testbed: automatizovaný testbed se simulací / vlastním měřením a Git repozitářem.
+    """
+    profile = str(project.get("profile") or "external_rdm").strip().lower()
+    is_testbed = profile == "ansible_testbed"
+    return {
+        "is_testbed": is_testbed,
+        "orchestration": is_testbed,
+        "run_filters": is_testbed,
+        "git_repo_suggested": is_testbed,
+        "kadi_notebooks": not is_testbed,
+        "bronze_upload": True,
+        "jupyter_analysis": True,
+        "zenodo_publish": True,
+    }
+
+
 def jupyter_base_url() -> str:
     ip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244")
-    port = os.environ.get("SCTEST217_JUPYTER_PORT", "8888")
     token = os.environ.get("SCTEST217_JUPYTER_TOKEN", "sctest217")
-    return f"http://{ip}:{port}/lab?token={token}"
+    return f"https://{ip}/lab?token={token}"
 
 
 def jupyter_project_url(project_id: str) -> str:
     ip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244")
-    port = os.environ.get("SCTEST217_JUPYTER_PORT", "8888")
     token = os.environ.get("SCTEST217_JUPYTER_TOKEN", "sctest217")
-    return f"http://{ip}:{port}/lab/tree/{html.escape(project_id)}?token={token}"
+    return f"https://{ip}/lab/tree/{html.escape(project_id)}?token={token}"
 
 
 def render_new_project_page(
@@ -41,7 +59,7 @@ def render_new_project_page(
     </div>
     <p style="color:#475569;margin-top:-0.4rem;">
       Zaregistruje projekt v <b>SCTEST217 Core</b>, automaticky založí medailonovou hierarchii kolekcí
-      v <b>Kadi4Mat</b> (<code>proj-&lt;id&gt;</code> → <code>01-bronze</code> / <code>02-silver</code> / <code>03-gold</code>)
+      v <b>Kadi4Mat</b> (<code>proj-&lt;id&gt;</code> → <code>00-notebooks</code> / <code>01-bronze</code> / <code>02-silver</code> / <code>03-gold</code>)
       a připraví pracovní složku v sdíleném <b>JupyterLabu (CT 315)</b>.
     </p>
 
@@ -52,15 +70,15 @@ def render_new_project_page(
           <div class="grid">
             <label>ID projektu (slug, bez mezer)
               <input type="text" name="project_id" id="newProjId" placeholder="např. icaros48" pattern="[a-zA-Z0-9_-]+" required
-                     oninput="const v=this.value.trim().toLowerCase(); if(v) document.getElementById('newRepoUrl').placeholder='http://{git_ip}:3000/mrichter/'+v+'.git';">
+                     oninput="updateNewProjGitPlaceholder();">
             </label>
             <label>Název projektu
               <input type="text" name="title" placeholder="např. Icaros48 – Teplotní odezva optického vlákna" required>
             </label>
             <label>Typ projektu
-              <select name="profile">
-                <option value="external_rdm">📁 Externí / laboratorní měření (Režim A – bez testbedu)</option>
-                <option value="ansible_testbed">🚀 Automatizovaný testbed (Režim B – Ansible orchestrace)</option>
+              <select name="profile" id="newProjProfile" onchange="toggleNewProjGitSection();">
+                <option value="external_rdm">📁 Externí / laboratorní měření (Režim A – bez testbedu, notebooky v Kadi4Mat)</option>
+                <option value="ansible_testbed">🚀 Automatizovaný testbed (Režim B – Ansible orchestrace + Git)</option>
               </select>
             </label>
           </div>
@@ -69,11 +87,20 @@ def render_new_project_page(
           </label>
         </fieldset>
 
-        <fieldset>
-          <legend>2. Git repozitář pro kód a Jupyter notebooky (Forgejo / GitHub)</legend>
+        <fieldset id="newProjKadiNbNote" style="background:#f0fdfa;border-color:#99f6e4;">
+          <legend>2. Úložiště notebooků a dat (výchozí: Kadi4Mat – bez nutnosti Gitu)</legend>
+          <div style="font-size:0.86rem;color:#115e59;">
+            Čisté <code>.ipynb</code> notebooky se ukládají do kolekce <code>00-notebooks</code> přímo v Kadi4Mat pod tímto projektem,
+            surová data do <code>01-bronze</code>, vyhodnocené výsledky do <code>02-silver</code> a finální datasety do <code>03-gold</code>.
+            Git repozitář není vyžadován.
+          </div>
+        </fieldset>
+
+        <fieldset id="newProjGitFieldset" style="display:none;">
+          <legend>2. Git repozitář pro testbed / kód (Forgejo / GitHub)</legend>
           <div class="grid">
-            <label>URL Git repozitáře (volitelné)
-              <input type="text" name="repo_url" id="newRepoUrl" placeholder="http://{git_ip}:3000/mrichter/icaros48.git">
+            <label>URL Git repozitáře
+              <input type="text" name="repo_url" id="newRepoUrl" placeholder="">
             </label>
             <label>Výchozí větev
               <input type="text" name="repo_ref" value="main" placeholder="main / master">
@@ -81,12 +108,38 @@ def render_new_project_page(
           </div>
         </fieldset>
 
+        <details id="newProjOptionalGit" style="margin-bottom:1rem;font-size:0.86rem;color:#475569;">
+          <summary style="cursor:pointer;font-weight:600;color:#0f4c4a;">Volitelně připojit externí Git repozitář pro notebooky</summary>
+          <div class="grid" style="margin-top:8px;">
+            <label>URL Git repozitáře (volitelné)
+              <input type="text" id="newRepoUrlOpt" placeholder="např. https://github.com/org/repo.git"
+                     oninput="document.getElementById('newRepoUrl').value=this.value;">
+            </label>
+          </div>
+        </details>
+
+        <script>
+        function updateNewProjGitPlaceholder() {{
+          const v = (document.getElementById('newProjId').value || '').trim().toLowerCase();
+          const isTb = document.getElementById('newProjProfile').value === 'ansible_testbed';
+          document.getElementById('newRepoUrl').placeholder = (isTb && v) ? 'https://{git_ip}/mrichter/' + v + '.git' : '';
+        }}
+        function toggleNewProjGitSection() {{
+          const isTb = document.getElementById('newProjProfile').value === 'ansible_testbed';
+          document.getElementById('newProjGitFieldset').style.display = isTb ? '' : 'none';
+          document.getElementById('newProjKadiNbNote').style.display = isTb ? 'none' : '';
+          document.getElementById('newProjOptionalGit').style.display = isTb ? 'none' : '';
+          updateNewProjGitPlaceholder();
+        }}
+        toggleNewProjGitSection();
+        </script>
+
         <fieldset>
           <legend>3. Automatická inicializace prostředí</legend>
           <div style="display:flex;flex-direction:column;gap:8px;">
             <label style="flex-direction:row;align-items:center;font-weight:500;">
               <input type="checkbox" name="seed_kadi" value="1" checked>
-              Automaticky založit kolekce v Kadi4Mat (<code>01-bronze</code>, <code>02-silver</code>, <code>03-gold</code>)
+              Automaticky založit kolekce v Kadi4Mat (<code>00-notebooks</code>, <code>01-bronze</code>, <code>02-silver</code>, <code>03-gold</code>)
             </label>
             <label style="flex-direction:row;align-items:center;font-weight:500;">
               <input type="checkbox" name="init_workspace" value="1" checked>
