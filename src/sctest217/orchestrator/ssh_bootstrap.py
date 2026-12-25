@@ -39,12 +39,17 @@ echo "KEY_INSTALLED"
 """
 
 POSIX_PROBE_SCRIPT = r"""
+HOST_NAME="$(hostname -s 2>/dev/null || uname -n 2>/dev/null || echo '')"
 ARCH="$(uname -m 2>/dev/null || echo unknown)"
 CPU="$(nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)"
 RAM_KB="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
 RAM_MB=$((RAM_KB / 1024))
+DISK_TOTAL_KB="$(df -k / 2>/dev/null | awk 'NR==2 {print $2}' || echo 0)"
+DISK_TOTAL_GB="$(awk -v k="$DISK_TOTAL_KB" 'BEGIN {printf "%.1f", k/1048576}' 2>/dev/null || echo 0)"
 DISK_FREE_KB="$(df -k / 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
 DISK_FREE_GB="$(awk -v k="$DISK_FREE_KB" 'BEGIN {printf "%.1f", k/1048576}' 2>/dev/null || echo 0)"
+IFACE="$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}')"
+[ -z "$IFACE" ] && IFACE="eth0"
 OS_INFO="$( (grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null || grep '^DISTRIB_DESCRIPTION=' /etc/openwrt_release 2>/dev/null || uname -sr) | head -n 1 | cut -d= -f2- | tr -d '"' )"
 TYPE="bare_metal_server"
 if [ -d /etc/pve ] && command -v pct >/dev/null 2>&1; then
@@ -59,7 +64,7 @@ case "$ARCH" in
   aarch64|arm64) ARCH="arm64" ;;
   armv7*|armhf) ARCH="armv7" ;;
 esac
-printf 'TYPE=%s\nARCH=%s\nCPU=%s\nRAM_MB=%s\nDISK_FREE_GB=%s\nOS=%s\n' "$TYPE" "$ARCH" "$CPU" "$RAM_MB" "$DISK_FREE_GB" "$OS_INFO"
+printf 'HOSTNAME=%s\nTYPE=%s\nARCH=%s\nCPU=%s\nRAM_MB=%s\nDISK_TOTAL_GB=%s\nDISK_FREE_GB=%s\nIFACE=%s\nOS=%s\n' "$HOST_NAME" "$TYPE" "$ARCH" "$CPU" "$RAM_MB" "$DISK_TOTAL_GB" "$DISK_FREE_GB" "$IFACE" "$OS_INFO"
 """
 
 
@@ -104,11 +109,14 @@ def _parse_probe_output(stdout: str) -> Dict[str, Any]:
             k, v = line.split("=", 1)
             data[k.strip().upper()] = v.strip()
     return {
+        "hostname": data.get("HOSTNAME", ""),
         "target_type": data.get("TYPE", "bare_metal_server"),
         "arch": data.get("ARCH", "amd64"),
         "cpu_cores": int(data.get("CPU", "1") or 1),
         "ram_total_mb": int(data.get("RAM_MB", "0") or 0),
+        "disk_total_gb": float(data.get("DISK_TOTAL_GB", "0") or 0.0),
         "disk_free_gb": float(data.get("DISK_FREE_GB", "0") or 0.0),
+        "dds_iface": data.get("IFACE", "eth0") or "eth0",
         "os_info": data.get("OS", ""),
     }
 

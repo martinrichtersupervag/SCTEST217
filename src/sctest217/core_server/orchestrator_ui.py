@@ -156,6 +156,8 @@ def render_targets_page(
     environments: List[Dict[str, Any]] | None = None,
     orchestrator_pubkey: str = "",
     message: str = "",
+    projects: List[Dict[str, Any]] | None = None,
+    users: List[Dict[str, Any]] | None = None,
 ) -> str:
     rows_list = []
     for t in targets:
@@ -203,41 +205,56 @@ def render_targets_page(
     </div>
     {pubkey_html}
     <div class="card">
-      <h3>Přidat / aktualizovat výpočetní uzel (Proxmox, RPi, Banana Pi, OpenWrt router)</h3>
+      <h3>Přidat / aktualizovat výpočetní uzel (1-kroková autodetekce přes SSH)</h3>
       <form method="POST" action="/ui/targets">
         <div class="grid">
-          <label>ID uzlu <input name="target_id" placeholder="např. pve-home-233, rpi5-01, owrt-01" required></label>
+          <label>Management IP
+            <input name="mgmt_ip" placeholder="např. 192.168.0.233" required>
+          </label>
           <label>Prostředí / HW sestava
             <select name="site_profile">
               {_env_options_html(environments or [])}
             </select>
           </label>
-          <label>Typ uzlu
-            <select name="target_type">
-              <option value="proxmox_lxc_host">Proxmox LXC Host (dynamické pct)</option>
-              <option value="bare_metal_sbc">Fyzický stroj / Raspberry Pi / Banana Pi</option>
-              <option value="bare_metal_server">Fyzický server / Workstation</option>
-              <option value="openwrt_router">OpenWrt router (Dropbear SSH)</option>
-            </select>
+          <label>Jednorázové SSH heslo (volitelné, nikdy se neukládá)
+            <input type="password" name="password" placeholder="prázdné = klíč už je na stroji" autocomplete="new-password">
           </label>
-          <label>Management IP <input name="mgmt_ip" placeholder="192.168.0.233" required></label>
-          <label>SSH uživatel <input name="ssh_user" value="root"></label>
-          <label>SSH port <input type="number" name="ssh_port" value="22" min="1" max="65535"></label>
-          <label>DDS IP (jen pro fyzický stroj) <input name="dds_ip" placeholder="192.168.20.51"></label>
-          <label>Síťové rozhraní <input name="dds_iface" value="eth0"></label>
-          <label>Architektura
-            <select name="arch">
-              <option value="amd64">amd64</option>
-              <option value="arm64">arm64 (RPi / Banana Pi)</option>
-              <option value="armv7">armv7</option>
-            </select>
+          <label>ID uzlu (volitelné – prázdné = hostname ze stroje)
+            <input name="target_id" placeholder="auto z hostname (např. hermes2)">
           </label>
-          <label>CPU jádra <input type="number" name="cpu_cores" value="4" min="1"></label>
-          <label>RAM celkem (MB) <input type="number" name="ram_total_mb" value="8192" min="64"></label>
-          <label>Volný disk (GB) <input type="number" step="0.1" name="disk_free_gb" value="100" min="0.1"></label>
         </div>
-        <p style="margin-top:0.8rem;"><small>Tip: Po uložení použij u řádku tlačítko <b>🔑 Nahrát klíč</b> (jednorázové heslo se nikdy neukládá) pro automatické nahrání SSH klíče (včetně OpenWrt Dropbear) a autodetekci HW.</small></p>
-        <p style="margin-top:0.5rem;"><button type="submit">Uložit cílový počítač</button></p>
+
+        <details style="margin-top:0.75rem;font-size:0.86rem;color:#475569;">
+          <summary style="cursor:pointer;font-weight:600;color:#0f4c4a;">Pokročilé / ruční nastavení (jen pokud stroj ještě není online nebo pro pevnou DDS IP)</summary>
+          <div class="grid" style="margin-top:0.65rem;">
+            <label>SSH uživatel <input name="ssh_user" value="root"></label>
+            <label>SSH port <input type="number" name="ssh_port" value="22" min="1" max="65535"></label>
+            <label>DDS IP (jen pro fyzický DDS uzel) <input name="dds_ip" placeholder="192.168.20.51"></label>
+            <label>Síťové rozhraní (prázdné = autodetekce) <input name="dds_iface" placeholder="auto (vmbr0 / eth0)"></label>
+            <label>Typ uzlu (fallback při offline)
+              <select name="target_type">
+                <option value="">Automaticky detekovat přes SSH</option>
+                <option value="proxmox_lxc_host">Proxmox LXC Host (dynamické pct)</option>
+                <option value="bare_metal_sbc">Fyzický stroj / Raspberry Pi / Banana Pi</option>
+                <option value="bare_metal_server">Fyzický server / Workstation</option>
+                <option value="openwrt_router">OpenWrt router (Dropbear SSH)</option>
+              </select>
+            </label>
+            <label>Architektura (fallback)
+              <select name="arch">
+                <option value="amd64">amd64</option>
+                <option value="arm64">arm64 (RPi / Banana Pi)</option>
+                <option value="armv7">armv7</option>
+              </select>
+            </label>
+            <label>CPU jádra (fallback) <input type="number" name="cpu_cores" placeholder="auto" min="1"></label>
+            <label>RAM celkem MB (fallback) <input type="number" name="ram_total_mb" placeholder="auto" min="64"></label>
+            <label>Volný disk GB (fallback) <input type="number" step="0.1" name="disk_free_gb" placeholder="auto" min="0.1"></label>
+          </div>
+        </details>
+
+        <p style="margin-top:0.8rem;"><small>Systém se rovnou připojí přes SSH (případně nahraje veřejný klíč pomocí zadaného hesla) a automaticky načte <b>hostname, typ uzlu (Proxmox / RPi / OpenWrt), OS, architekturu, CPU jádra, RAM, disk i výchozí síťové rozhraní</b>.</small></p>
+        <p style="margin-top:0.5rem;"><button type="submit">➕ Přidat &amp; načíst HW přes SSH</button></p>
       </form>
     </div>
     <table>
@@ -245,7 +262,7 @@ def render_targets_page(
       <tbody>{rows}</tbody>
     </table>
     """
-    return render_shell("Registrované počítače & SSH", body, toast_message=message)
+    return render_shell("Registrované počítače & SSH", body, projects=projects, users=users, toast_message=message)
 
 
 def _timing_summary(run: Dict[str, Any]) -> Dict[str, Any]:

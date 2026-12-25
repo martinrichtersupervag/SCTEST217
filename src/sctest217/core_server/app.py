@@ -245,6 +245,8 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         targets=registry.list_targets(),
                         environments=registry.list_environments(),
                         orchestrator_pubkey=pk,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
                     ),
                 )
                 return
@@ -832,11 +834,11 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                                 ssh_checked_at=now,
                                 os_info=res.get("os_info", ""),
                                 dds_ip=t.get("dds_ip", ""),
-                                dds_iface=t.get("dds_iface", "eth0"),
+                                dds_iface=res.get("dds_iface") or t.get("dds_iface", "eth0"),
                                 arch=res.get("arch", t["arch"]),
                                 cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
                                 ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
-                                disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                                disk_total_gb=float(res.get("disk_total_gb") or t.get("disk_total_gb", 250.0)),
                                 disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
                             )
                             msg = f"✅ SSH klíč nahrán na '{tid}' ({t['mgmt_ip']}), detekován typ={res.get('target_type')}, RAM={res.get('ram_total_mb')} MB."
@@ -930,26 +932,83 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 return
 
             if self.path == "/ui/targets":
+                import re as _re
                 form = parse_qs(raw)
-                tid = (form.get("target_id") or [""])[0].strip()
+                raw_tid = (form.get("target_id") or [""])[0].strip()
                 mgmt_ip = (form.get("mgmt_ip") or [""])[0].strip()
-                if not tid or not mgmt_ip:
-                    self._send_html(400, render_targets_page(registry.list_targets(), registry.list_environments(), message="Chybí ID uzlu nebo IP adresa."))
+                pw = (form.get("password") or [""])[0]
+                ssh_user = (form.get("ssh_user") or ["root"])[0].strip() or "root"
+                ssh_port = int((form.get("ssh_port") or ["22"])[0] or 22)
+                site_profile = (form.get("site_profile") or ["home"])[0]
+                manual_type = (form.get("target_type") or [""])[0].strip()
+                manual_iface = (form.get("dds_iface") or [""])[0].strip()
+                manual_cpu = (form.get("cpu_cores") or [""])[0].strip()
+                manual_ram = (form.get("ram_total_mb") or [""])[0].strip()
+                manual_disk = (form.get("disk_free_gb") or [""])[0].strip()
+                if not mgmt_ip:
+                    self._send_html(400, render_targets_page(registry.list_targets(), registry.list_environments(), message="Chybí Management IP adresa.", projects=registry.list_projects(), users=registry.list_users()))
                     return
-                registry.upsert_target(
-                    target_id=tid,
-                    mgmt_ip=mgmt_ip,
-                    site_profile=(form.get("site_profile") or ["home"])[0],
-                    target_type=(form.get("target_type") or ["proxmox_lxc_host"])[0],
-                    ssh_user=(form.get("ssh_user") or ["root"])[0].strip() or "root",
-                    ssh_port=int((form.get("ssh_port") or ["22"])[0] or 22),
-                    dds_ip=(form.get("dds_ip") or [""])[0].strip(),
-                    dds_iface=(form.get("dds_iface") or ["eth0"])[0].strip() or "eth0",
-                    arch=(form.get("arch") or ["amd64"])[0],
-                    cpu_cores=int((form.get("cpu_cores") or ["4"])[0]),
-                    ram_total_mb=int((form.get("ram_total_mb") or ["8192"])[0]),
-                    disk_free_gb=float((form.get("disk_free_gb") or ["100"])[0]),
-                )
+
+                probe_res: Dict[str, Any] = {}
+                try:
+                    if pw:
+                        probe_res = bootstrap_target_ssh(mgmt_ip=mgmt_ip, password=pw, ssh_user=ssh_user, ssh_port=ssh_port)
+                    else:
+                        probe_res = probe_target_ssh(mgmt_ip=mgmt_ip, ssh_user=ssh_user, ssh_port=ssh_port)
+                except Exception as exc:
+                    probe_res = {"ok": False, "ssh_status": "ERROR", "error": str(exc)}
+
+                now = datetime.now(timezone.utc).isoformat()
+                det_host = _re.sub(r"[^a-zA-Z0-9_-]+", "-", str(probe_res.get("hostname") or "").strip()).strip("-")
+                tid = raw_tid or det_host or f"node-{mgmt_ip.replace('.', '-').replace(':', '-')}"
+
+                if probe_res.get("ok"):
+                    t_type = manual_type or str(probe_res.get("target_type") or "proxmox_lxc_host")
+                    iface = manual_iface or str(probe_res.get("dds_iface") or "eth0")
+                    arch = str(probe_res.get("arch") or (form.get("arch") or ["amd64"])[0])
+                    cores = int(manual_cpu) if manual_cpu else int(probe_res.get("cpu_cores") or 4)
+                    ram_mb = int(manual_ram) if manual_ram else int(probe_res.get("ram_total_mb") or 8192)
+                    disk_tot = float(probe_res.get("disk_total_gb") or 250.0)
+                    disk_free = float(manual_disk) if manual_disk else float(probe_res.get("disk_free_gb") or 100.0)
+                    registry.upsert_target(
+                        target_id=tid,
+                        mgmt_ip=mgmt_ip,
+                        site_profile=site_profile,
+                        target_type=t_type,
+                        ssh_user=ssh_user,
+                        ssh_port=ssh_port,
+                        ssh_status="READY",
+                        ssh_checked_at=now,
+                        os_info=str(probe_res.get("os_info") or ""),
+                        dds_ip=(form.get("dds_ip") or [""])[0].strip(),
+                        dds_iface=iface,
+                        arch=arch,
+                        cpu_cores=cores,
+                        ram_total_mb=ram_mb,
+                        disk_total_gb=disk_tot,
+                        disk_free_gb=disk_free,
+                    )
+                    msg = f"✅ Uzel '{tid}' ({mgmt_ip}) připojen a autodetekován: {t_type}, {arch}, {cores} CPU, {ram_mb} MB RAM, {disk_free} GB volno ({iface})."
+                else:
+                    registry.upsert_target(
+                        target_id=tid,
+                        mgmt_ip=mgmt_ip,
+                        site_profile=site_profile,
+                        target_type=manual_type or "proxmox_lxc_host",
+                        ssh_user=ssh_user,
+                        ssh_port=ssh_port,
+                        ssh_status=str(probe_res.get("ssh_status") or "UNCONFIGURED"),
+                        ssh_checked_at=now,
+                        dds_ip=(form.get("dds_ip") or [""])[0].strip(),
+                        dds_iface=manual_iface or "eth0",
+                        arch=(form.get("arch") or ["amd64"])[0],
+                        cpu_cores=int(manual_cpu or 4),
+                        ram_total_mb=int(manual_ram or 8192),
+                        disk_free_gb=float(manual_disk or 100.0),
+                    )
+                    err_txt = str(probe_res.get("error") or "SSH klíč zatím není nahrán")
+                    msg = f"⚠️ Uzel '{tid}' ({mgmt_ip}) uložen, ale autodetekce přes SSH zatím neprošla ({err_txt[:140]}). Použij 🔑 Nahrát klíč u řádku."
+
                 try:
                     pk = get_public_key()
                 except Exception:
@@ -960,7 +1019,9 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         targets=registry.list_targets(),
                         environments=registry.list_environments(),
                         orchestrator_pubkey=pk,
-                        message=f"Uzel '{tid}' uložen.",
+                        message=msg,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
                     ),
                 )
                 return
