@@ -74,11 +74,23 @@ def render_config_page(
     targets: List[Dict[str, Any]],
     edit_env: Dict[str, Any] | None = None,
     message: str = "",
+    projects: List[Dict[str, Any]] | None = None,
+    users: List[Dict[str, Any]] | None = None,
 ) -> str:
-    counts: Dict[str, int] = {}
+    by_env: Dict[str, List[Dict[str, Any]]] = {}
     for t in targets:
-        ep = t.get("site_profile", "")
-        counts[ep] = counts.get(ep, 0) + 1
+        ep = str(t.get("site_profile") or "")
+        by_env.setdefault(ep, []).append(t)
+
+    def _nodes_cell(eid: str) -> str:
+        nodes = by_env.get(eid) or []
+        if not nodes:
+            return "<span style='color:#64748b;'>0 uzlů</span><br><small><a href='/targets'>➕ Přidat počítač</a></small>"
+        items = ", ".join(
+            f"<a href='/targets' title='{html.escape(str(n.get('mgmt_ip') or ''))}'><code>{html.escape(str(n.get('target_id') or ''))}</code></a>"
+            for n in nodes
+        )
+        return f"<b>{len(nodes)}:</b> {items}"
 
     rows = "\n".join(
         f"<tr>"
@@ -87,7 +99,7 @@ def render_config_page(
         f"<td>{html.escape(CONNECTIVITY_LABELS.get(e.get('connectivity_type', ''), e.get('connectivity_type', '')))}</td>"
         f"<td>{html.escape(ROUTING_LABELS.get(e.get('routing_mode', ''), e.get('routing_mode', '')))}</td>"
         f"<td><span class='badge badge-OK'>{html.escape(e.get('isolation_policy', 'strict'))}</span></td>"
-        f"<td>{counts.get(e['env_id'], 0)} uzlů</td>"
+        f"<td>{_nodes_cell(e['env_id'])}</td>"
         f"<td>"
         f"<a href='/config?edit={html.escape(e['env_id'])}' style='margin-right:8px;'>✏️ Upravit</a>"
         f"<form method='POST' action='/ui/config/{html.escape(e['env_id'])}/delete' style='display:inline;' onsubmit=\"return confirm('Smazat prostředí {html.escape(e['env_id'])}?');\">"
@@ -119,6 +131,11 @@ def render_config_page(
       <a href="/config" class="active">HW sestavy &amp; sítě</a>
       <a href="/targets">Registrované počítače &amp; SSH</a>
     </div>
+    <div class="msg" style="background:#f0fdfa;border-color:#99f6e4;color:#115e59;">
+      ℹ️ <b>1 řádek = 1 fyzická laboratoř / síťové zapojení</b> (např. <code>home</code> pro školní/domácí Proxmox,
+      jiný řádek jen pokud máte druhou odlišnou fyzickou sestavu, např. RPi v terénu).
+      Konkrétní počítače se pak do zvolené sestavy přidávají na záložce <a href="/targets"><b>Registrované počítače &amp; SSH</b></a>.
+    </div>
     <div class="card">
       <h3>{html.escape(form_title)}</h3>
       <form method="POST" action="/ui/config">
@@ -148,7 +165,7 @@ def render_config_page(
       <tbody>{rows}</tbody>
     </table>
     """
-    return render_shell("Konfigurace sestav & sítí", body, toast_message=message)
+    return render_shell("Konfigurace sestav & sítí", body, projects=projects, users=users, toast_message=message)
 
 
 def render_targets_page(

@@ -226,6 +226,8 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         environments=registry.list_environments(),
                         targets=registry.list_targets(),
                         edit_env=edit_env,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
                     ),
                 )
                 return
@@ -771,15 +773,19 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                             registry.list_environments(),
                             registry.list_targets(),
                             message="Chybí ID prostředí nebo název sestavy.",
+                            projects=registry.list_projects(),
+                            users=registry.list_users(),
                         ),
                     )
                     return
+                mgmt_cidr_clean = (form.get("mgmt_cidr") or [""])[0].strip().replace("./", "/")
+                dds_cidr_clean = ((form.get("internal_dds_base_cidr") or ["192.168.20.0/24"])[0].strip() or "192.168.20.0/24").replace("./", "/")
                 registry.upsert_environment(
                     env_id=eid,
                     name=ename,
                     description=(form.get("description") or [""])[0].strip(),
-                    mgmt_cidr=(form.get("mgmt_cidr") or [""])[0].strip(),
-                    internal_dds_base_cidr=(form.get("internal_dds_base_cidr") or ["192.168.20.0/24"])[0].strip(),
+                    mgmt_cidr=mgmt_cidr_clean,
+                    internal_dds_base_cidr=dds_cidr_clean,
                     connectivity_type=(form.get("connectivity_type") or ["ethernet"])[0],
                     routing_mode=(form.get("routing_mode") or ["router_nat"])[0],
                     isolation_policy=(form.get("isolation_policy") or ["strict"])[0],
@@ -791,6 +797,8 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                         registry.list_environments(),
                         registry.list_targets(),
                         message=f"Konfigurace prostředí '{eid}' byla uložena.",
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
                     ),
                 )
                 return
@@ -801,7 +809,13 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 msg = f"Prostředí '{eid}' smazáno." if ok else f"Prostředí '{eid}' nenalezeno."
                 self._send_html(
                     200,
-                    render_config_page(registry.list_environments(), registry.list_targets(), message=msg),
+                    render_config_page(
+                        registry.list_environments(),
+                        registry.list_targets(),
+                        message=msg,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                    ),
                 )
                 return
 
