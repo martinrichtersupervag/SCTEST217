@@ -59,9 +59,9 @@ All core services are accessible over **HTTPS** (using the internal `mkcert` cer
 | :--- | :--- | :--- | :--- |
 | **SCTEST217 Core Web UI** | `https://192.168.0.241/` | `:8501` | Dashboard, project registry, orchestrator, user provisioning |
 | **Kadi4Mat (FAIR RDM)** | `https://192.168.0.240/` | `:80` | Medallion collections (`01-bronze` / `02-silver` / `03-gold`) |
-| **Local Zenodo Sandbox** | `http://192.168.0.240:8095/` | `:8095` | Test DOI publication & archive |
+| **Local Zenodo Sandbox** | `https://192.168.0.240:8443/` | `:8095` | Test DOI publication & archive |
 | **Grafana (Digital Shadow)** | `https://192.168.0.242/` | `:3000` | Dashboards filtered by `run_id` (`sctest217_runs`) |
-| **Prometheus TSDB** | `http://192.168.0.242:9090/` | `:9090` | Time-series database (30-day retention) |
+| **Prometheus TSDB** | `https://192.168.0.242:9443/` | `:9090` | Time-series database (30-day retention) |
 | **Forgejo Git Server** | `https://192.168.0.243/` | `:3000` | Source code & clean `.ipynb` notebooks |
 | **Shared JupyterLab** | `https://192.168.0.244/` | `:8888` | `/workspace/<project_id>/` + headless `papermill` runner |
 
