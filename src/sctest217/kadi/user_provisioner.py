@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import secrets
+import shlex
 import subprocess
 from typing import Any, Dict, List
 from urllib.parse import urlparse
@@ -195,4 +196,37 @@ def sync_pat_and_seed_projects(pat: str, projects: List[Dict[str, Any]]) -> Dict
             )
             if r.returncode == 0:
                 summary["lxc_synced"].append(f"{pid}@{ip}")
+
+    # Synchronizace PAT do sdíleného JupyterLabu (CT 315: /etc/sctest217/jupyter.env)
+    jip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244").strip()
+    if jip:
+        q_pat = shlex.quote(pat)
+        upd_shared = (
+            f"if [ -f /etc/sctest217/jupyter.env ]; then "
+            f"grep -vE '^(SCTEST217_KADI_PAT|KADI_PAT)=' /etc/sctest217/jupyter.env > /etc/sctest217/jupyter.env.tmp || true; "
+            f"printf 'SCTEST217_KADI_PAT=%s\\nKADI_PAT=%s\\n' {q_pat} {q_pat} >> /etc/sctest217/jupyter.env.tmp; "
+            f"chmod 600 /etc/sctest217/jupyter.env.tmp; "
+            f"mv /etc/sctest217/jupyter.env.tmp /etc/sctest217/jupyter.env; "
+            f"systemctl restart sctest217-jupyter 2>/dev/null || true; "
+            f"fi"
+        )
+        rj = subprocess.run(
+            [
+                "ssh",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "StrictHostKeyChecking=no",
+                "-o",
+                "ConnectTimeout=5",
+                f"root@{jip}",
+                upd_shared,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        if rj.returncode == 0:
+            summary["lxc_synced"].append(f"jupyter@{jip}")
     return summary
