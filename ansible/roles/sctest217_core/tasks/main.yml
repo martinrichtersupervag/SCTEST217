@@ -27,12 +27,14 @@
     - "{{ sctest217_data_dir }}/ssh"
     - "{{ sctest217_logs_dir }}"
 
-- name: "Synchronizace zdrojového kódu SCTEST217 na sctest217-core"
-  ansible.builtin.shell: |
-    rsync -a --delete --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
-      -e "ssh -o StrictHostKeyChecking=no" \
-      "{{ playbook_dir }}/../../" "root@{{ ansible_host }}:{{ sctest217_src_dir }}/"
-  delegate_to: localhost
+- name: "Nasazení zdrojového kódu SCTEST217 přes Git (pouze git clone / git pull)"
+  ansible.builtin.git:
+    repo: "{{ sctest217_repo_url | default('git@github.com:martinrichtersupervag/SCTEST217.git') }}"
+    dest: "{{ sctest217_src_dir }}"
+    version: "{{ sctest217_repo_version | default('main') }}"
+    update: true
+    force: false
+    accept_hostkey: true
 
 - name: "Instalace balíčku sctest217 a systemd služby sctest217-core (:8501)"
   ansible.builtin.shell: |
