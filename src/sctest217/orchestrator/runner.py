@@ -569,6 +569,11 @@ class TestRunOrchestrator:
                     raise RuntimeError("Na serveru SCTEST217 chybí 'ansible-playbook'.")
                 repo_path, contract, snap = self._prepare_project_repo(run_id, run_rec, run_dir, logs)
                 repos_snapshot.extend(snap)
+                if snap:
+                    run_vars["testbed_repo_url"] = str(snap[0].get("git_url") or "")
+                    run_vars["testbed_repo_ref"] = str(snap[0].get("commit_sha") or snap[0].get("branch") or "")
+                    vars_path.write_text(json.dumps(run_vars, ensure_ascii=False, indent=2), encoding="utf-8")
+                    (bundle_dir / "run_vars.json").write_text(vars_path.read_text(encoding="utf-8"), encoding="utf-8")
                 if not repo_path or not contract:
                     raise RuntimeError(
                         "Projekt nemá nakonfigurovaný testbed.yml kontrakt (ani repo_url s testbed.yml)."
