@@ -1,138 +1,122 @@
 # SCTEST217 – Scientific Testbed & Digital Shadow Orchestrator (Department K217)
 
-Univerzální, modulární vědecký **FAIR testbed a ISO 23247 Digital Shadow orchestrátor katedry K217** (model **Hub & Spoke**). Slouží pro:
-1. **Automatizovanou multi-projektovou orchestraci** libovolných testbedů implementujících kontrakt `testbed.yml` + 5 Ansible playbooků (např. `5Gtestbed`).
-2. **Centralizovaný monitoring (Prometheus + Grafana)** s filtrem podle `run_id`, který uchovává data i po smazání efemérních testbed uzlů.
-3. **FAIR archivaci a ruční analýzu** externích i živých měření v **Kadi4Mat** (`01-bronze` / `02-silver` / `03-gold`), **RO-Crate 1.1**, **Zenodo Sandbox (DOI)** a volitelných **JupyterLab** LXC instancích.
+**SCTEST217** is a modular **FAIR Research Data Management (RDM) platform and ISO 23247 Digital Shadow orchestrator** built on a Hub & Spoke architecture. It supports:
 
-Podrobný architektonický návrh (včetně ISO 23247, MikroTik SPAN schématu a BOM): [`sctest_orchestrator_design.md`](sctest_orchestrator_design.md).
+1. **External / laboratory measurements** (e.g., `icaros48`) – web-based upload, validation, reproducible Jupyter analysis, and DOI publication without needing an automated testbed.
+2. **Automated multi-project testbed orchestration** (e.g., `5gtestbed`) – executing testbeds implementing the `testbed.yml` contract + 5 Ansible playbooks across Proxmox clusters.
+3. **Centralized Digital Shadow monitoring** (Prometheus + Grafana) filtered by `run_id`, preserving telemetry even after ephemeral testbed nodes are destroyed.
+4. **FAIR archiving** in **Kadi4Mat** (`01-bronze` → `02-silver` → `03-gold`), **RO-Crate 1.1**, **Forgejo Git**, shared **JupyterLab**, and **Local Zenodo Sandbox (DOI)**.
+
+> - **Installation & administration (Proxmox clusters, Ansible, TLS/HTTPS, SSH):** see [`README_INSTALL.md`](README_INSTALL.md)
+> - **CLI commands & Python SDK reference:** see [`README_CLI.md`](README_CLI.md)
+> - **Architecture & ISO 23247 design:** see [`sctest_orchestrator_design.md`](sctest_orchestrator_design.md)
 
 ---
 
-## Architektura
+## Architecture & Clusters
 
 ```mermaid
 flowchart TB
-    subgraph CoreHub ["Sdilené jádro SCTEST217 (deploy_core.yml)"]
-        Kadi["CT 311: sctest217-kadi (192.168.0.240) - Kadi4Mat (:80) + Zenodo Sandbox (:8095)"]
-        Core["CT 312: sctest217-core (192.168.0.241) - Web UI & Orchestrator (:8501): /config, /targets, /runs, /runs/history"]
-        Mon["CT 313: sctest217-monitoring (192.168.0.242) - Prometheus TSDB (:9090) + Grafana (:3000)"]
-        Core -->|"REST API (01-bronze / 02-silver / 03-gold)"| Kadi
-        Core -->|"file_sd_configs (run_id)"| Mon
+    subgraph CoreCluster ["Core Cluster – Proxmox hermes (192.168.0.232)"]
+        Kadi["CT 311: sctest217-kadi (192.168.0.240) - Kadi4Mat (HTTPS :443 / HTTP :80) + Zenodo Sandbox (:8095)"]
+        Core["CT 312: sctest217-core (192.168.0.241) - Web UI & Orchestrator (HTTPS :443 / HTTP :8501)"]
+        Mon["CT 313: sctest217-monitoring (192.168.0.242) - Grafana (HTTPS :443 / :3000) + Prometheus (:9090)"]
+        Git["CT 314: sctest217-git (192.168.0.243) - Forgejo Git (HTTPS :443 / :3000)"]
+        Jup["CT 315: sctest217-jupyter (192.168.0.244) - Shared JupyterLab (HTTPS :443 / :8888)"]
     end
 
-    subgraph Projects ["Volitelné projektové JupyterLab instance (create_project.yml)"]
-        P1["CT 320: sctest217-proj-icaros48 (192.168.0.245) - JupyterLab (:8888) + sctest217 SDK"]
-        P2["CT 321+: sctest217-proj-<dalsi> - Vlastní venv a Kadi kolekce"]
-        Local["Lokální PC (Windows / Linux) - Python SDK bez nutnosti LXC"]
+    subgraph TestbedCluster ["Testbed Compute Cluster – e.g. hermes2 (192.168.0.233)"]
+        TB["Ephemeral Testbed VMs / LXCs & Edge Nodes (RPi / OpenWrt)"]
     end
 
-    P1 -->|"Bronze / Silver / Gold"| Kadi
-    P2 -->|"Bronze / Silver / Gold"| Kadi
-    Local -->|"Bronze / Silver / Gold"| Kadi
+    subgraph Optional ["Optional Dedicated Project LXCs (CT 320+)"]
+        Proj["sctest217-proj-<id> (192.168.0.245+)"]
+    end
+
+    Core -->|"REST API (01-bronze / 02-silver / 03-gold)"| Kadi
+    Core -->|"file_sd_configs (run_id)"| Mon
+    Core -->|"SSH / papermill"| Jup
+    Core -->|"Ansible orchestration"| TB
+    Jup -->|"Source .ipynb / .py"| Git
+    Jup -->|"Bronze / Silver / Gold"| Kadi
+    Proj -->|"Bronze / Silver / Gold"| Kadi
 ```
 
-### Přehled kontejnerů (Proxmox `hermes` – `192.168.0.232`)
+### Cluster Nodes
 
-| CTID | Hostname | IP | Zdroje | Služby a porty | `onboot` |
-| :---: | :--- | :--- | :--- | :--- | :---: |
-| **311** | `sctest217-kadi` | `192.168.0.240` | 4 vCPU, 3 GB RAM, 80 GB | Kadi4Mat (`:80`), Lokální Zenodo Sandbox (`:8095`) | `1` |
-| **312** | `sctest217-core` | `192.168.0.241` | 2 vCPU, 1 GB RAM, 25 GB | SCTEST217 Core, Orchestrátor & API (`:8501`) | `1` |
-| **313** | `sctest217-monitoring` | `192.168.0.242` | 2 vCPU, 2.5 GB RAM, 20 GB | Prometheus TSDB (`:9090`, retence 30d), Grafana (`:3000`, filtr `run_id`) | `1` |
-| **320+** | `sctest217-proj-<id>` | `192.168.0.245+` | 2 vCPU, 2 GB RAM, 20 GB | **Volitelný** JupyterLab (`:8888`), `sctest217` SDK *(vytváří se až přes `create_project.yml`)* | `0` |
-
-> **Poznámka k JupyterLab kontejnerům (`CT 320+`):** `deploy_core.yml` nasazuje pouze sdílené jádro (`CT 311`, `CT 312`, `CT 313`). Projektové JupyterLab kontejnery se vytvářejí až **na vyžádání** pro konkrétní projekt pomocí `create_project.yml` – pokud pracuješ lokálně (např. z Windows přes `sctest217` SDK) nebo jen přes orchestrátor `/runs`, nejsou vůbec potřeba.
+| Cluster / Node | IP | Role |
+| :--- | :--- | :--- |
+| **`hermes`** | `https://192.168.0.232:8006/` | Primary Proxmox host running the permanent **SCTEST217 core cluster (`CT 311–315`)** |
+| **`hermes2`** | `https://192.168.0.233:8006/` | Secondary Proxmox cluster node for isolated testbed workloads & experiments |
 
 ---
 
-## Webové rozhraní a služby
+## Web Interfaces & Services
 
-- **Přehled & správa uživatelů Kadi4Mat:** `http://192.168.0.241:8501/`
-- **Konfigurace HW sestav & způsobu síťového zapojení:** `http://192.168.0.241:8501/config`
-- **Registr počítačů & SSH bootstrap (Proxmox / RPi / Banana Pi / OpenWrt):** `http://192.168.0.241:8501/targets`
-- **Orchestrátor testů, plánovač & opakování běhů:** `http://192.168.0.241:8501/runs`
-- **Kompletní historie všech běhů:** `http://192.168.0.241:8501/runs/history`
-- **Výukový portál (5 videí s CZ titulky):** `http://192.168.0.241:8501/tutorials`
-- **Grafana (Digital Shadow dashboard s filtrem `run_id`):** `http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs`
-- **Prometheus TSDB:** `http://192.168.0.242:9090`
-- **Kadi4Mat (FAIR RDM):** `http://192.168.0.240`
-- **Lokální Zenodo Sandbox (DOI):** `http://192.168.0.240:8095`
+All core services are accessible over **HTTPS** (using the internal `mkcert` certificate valid for both IPs and hostnames; original internal HTTP ports remain active for cluster communication):
 
----
+| Service | HTTPS URL | Internal HTTP | Description |
+| :--- | :--- | :--- | :--- |
+| **SCTEST217 Core Web UI** | `https://192.168.0.241/` | `:8501` | Dashboard, project registry, orchestrator, user provisioning |
+| **Kadi4Mat (FAIR RDM)** | `https://192.168.0.240/` | `:80` | Medallion collections (`01-bronze` / `02-silver` / `03-gold`) |
+| **Local Zenodo Sandbox** | `http://192.168.0.240:8095/` | `:8095` | Test DOI publication & archive |
+| **Grafana (Digital Shadow)** | `https://192.168.0.242/` | `:3000` | Dashboards filtered by `run_id` (`sctest217_runs`) |
+| **Prometheus TSDB** | `http://192.168.0.242:9090/` | `:9090` | Time-series database (30-day retention) |
+| **Forgejo Git Server** | `https://192.168.0.243/` | `:3000` | Source code & clean `.ipynb` notebooks |
+| **Shared JupyterLab** | `https://192.168.0.244/` | `:8888` | `/workspace/<project_id>/` + headless `papermill` runner |
 
-## Rychlý start (Ansible)
+### SCTEST217 Core Web Pages (`https://192.168.0.241/`)
 
-### 1. Nasazení sdíleného jádra (`CT 311`, `CT 312`, `CT 313`)
-```bash
-cd ansible
-ansible-playbook -i inventories/proxmox/hosts.yml playbooks/deploy_core.yml
-```
-Pro nasazení nebo aktualizaci samotného monitoringu (`CT 313`):
-```bash
-ansible-playbook -i inventories/proxmox/hosts.yml playbooks/deploy_core.yml --tags monitoring
-```
-
-### 2. Vytvoření volitelné projektové JupyterLab instance (`CT 320+`)
-Připrav manifest v `projects/<nazev>.yml` (viz šablony [`projects/icaros48.yml`](projects/icaros48.yml) nebo [`projects/5gtestbed.yml`](projects/5gtestbed.yml)) a spusť:
-```bash
-cd ansible
-ansible-playbook -i inventories/proxmox/hosts.yml playbooks/create_project.yml -e @../projects/icaros48.yml
-```
-Playbook automaticky:
-1. vytvoří LXC kontejner s JupyterLabem (`:8888`) a `sctest217` SDK,
-2. vygeneruje `/opt/sctest217/project/.env` s napojením na Kadi4Mat, Zenodo Sandbox a Core,
-3. založí izolovaný strom kolekcí v Kadi4Mat (`proj-<id>` → `01-bronze`, `02-silver`, `03-gold`),
-4. zaregistruje projekt v `SCTEST217 Core` (`:8501`).
-
-### 3. Bezpečné smazání jedné projektové instance (jádro zůstává)
-```bash
-cd ansible
-ansible-playbook -i inventories/proxmox/hosts.yml playbooks/destroy_project.yml -e @../projects/icaros48.yml
-```
+- **`/`** – Overview dashboard & operator status
+- **`/users`** – Kadi4Mat user provisioning & PAT synchronization
+- **`/config`** – Hardware setup profiles & network topology configuration
+- **`/targets`** – Compute node registry & SSH bootstrap (Proxmox / RPi / Banana Pi / OpenWrt)
+- **`/projects/new`** – Register a new project (`external_rdm` or `ansible_testbed`)
+- **`/projects/<id>`** – Project workspace, Kadi4Mat records, and 1-click Jupyter analysis runner
+- **`/projects/<id>/upload`** – Multipart upload of raw measurements into `01-bronze`
+- **`/runs`** – 3-step testbed orchestrator, FIFO queue, and run re-execution
+- **`/runs/history`** – Complete searchable history of all experimental runs
+- **`/tutorials`** – Training portal (video walkthroughs)
 
 ---
 
-## Použití Python SDK bez živého měření (externí data, např. `icaros48`)
+## Scientific Workflow (FAIR Medallion Architecture)
 
-```python
-from sctest217 import TestbedClient
+Every project shares the same immutable data lineage structure inside Kadi4Mat (`proj-<id>`):
 
-tb = TestbedClient(project_id="icaros48")
-
-# 1. Nahrání surového měření do 01 Bronze (neměnné)
-tb.upload_bronze("data/1 C.txt", identifier="icaros48-raw-1c", title="Měření 1 °C")
-
-# 2. Uložení vyčištěných dat do 02 Silver s automatickou vazbou is_derived_from
-tb.save_silver(
-    "data_correctedTimeStamp/1 C.txt",
-    identifier="icaros48-silver-1c",
-    title="Měření 1 °C (opravený timestamp 15 Hz)",
-    derived_from="icaros48-raw-1c",
-)
-
-# 3. Testovací zveřejnění do lokálního Zenodo Sandboxu a přidělení DOI
-pub = tb.publish_to_zenodo(
-    title="Icaros48 – Kalibrovaná teplotní odezva optického vlákna",
-    description="Opravená časová řada 15 Hz + analýza kumulace a Hilbertovy transformace",
-    files=["README_INPUTSIGNAL_TIMING.MD"],
-    layer="SILVER",
-)
-print("Přidělené testovací DOI:", pub["doi"])
+```
+01-bronze (raw, immutable)  ──►  02-silver (processed / analyzed)  ──►  03-gold (final / curated)  ──►  Zenodo DOI
+     SHA256SUMS.txt                   executed .ipynb + .html               validated dataset            persistent
+     ro-crate-metadata.json           git_commit_sha + repo URL             ready for publication        test DOI
+     QUDT/SOSA metadata               is_derived_from -> bronze             is_derived_from -> silver
 ```
 
-### CLI příkazy (`sctest217`)
-```bash
-sctest217 seed-core
-sctest217 seed-project --project icaros48 --title "Icaros48"
-sctest217 export-rocrate --project icaros48 --title "Icaros48 Snapshot" --output icaros48.rocrate.zip README.md
-sctest217 verify-rocrate icaros48.rocrate.zip
-sctest217 publish-zenodo --project icaros48 --title "Icaros48 Dataset" icaros48.rocrate.zip
-```
+### Dual Provenance for Analysis Notebooks
+- **Live source code** (`notebooks/*.ipynb` without outputs and `.py` modules) is versioned in **Forgejo Git (`CT 314`)** or your project Git repository and cloned into `/workspace/<project_id>/` on `CT 315`.
+- **Executed analysis results** are automatically attached to the resulting Kadi4Mat record in `02-silver` / `03-gold`:
+  - executed `.ipynb` snapshot,
+  - rendered `.html` report,
+  - `git_commit_sha` & `git_repo_url`,
+  - directed `is_derived_from` link back to the input record(s).
 
 ---
 
-## Testování kódu
-```bash
-pip install -e ".[dev]"
-pytest -v
-```
+## Web UI Workflow
+
+### Mode A – External / Laboratory Measurements (e.g., `icaros48`)
+
+1. **Create operator account (`/users`):** Provision or link your Kadi4Mat user account and PAT token.
+2. **Register project (`/projects/new`):** Select profile **`external_rdm`**. SCTEST217 automatically creates the Kadi4Mat collection hierarchy (`proj-<id>` → `01-bronze`, `02-silver`, `03-gold`) and prepares `/workspace/<id>/` in JupyterLab.
+3. **Upload raw data (`/projects/<id>/upload`):** Drag & drop raw measurement files into **`01-bronze`**. Checksums (`SHA256SUMS.txt`), `ro-crate-metadata.json`, and QUDT/SOSA metadata are generated automatically.
+4. **Analyze data (`/projects/<id>` → JupyterLab panel):**
+   - Click **Open project JupyterLab** to develop or update clean notebooks in `notebooks/` (commit & push changes to Git), **or**
+   - Select a notebook, input `01-bronze`/`02-silver` records, output layer (`02-silver`/`03-gold`), optional `papermill` JSON parameters, and click **Run analysis & save to Kadi4Mat**.
+5. **Review & publish:** Inspect the generated `.ipynb`/`.html` outputs and provenance links in **Kadi4Mat** (`https://192.168.0.240/`). When the dataset reaches **`03-gold`** (or a curated **`02-silver`** snapshot), publish it to the **Local Zenodo Sandbox** (`http://192.168.0.240:8095/`) to receive a test DOI.
+
+### Mode B – Automated Testbed Experiments (e.g., `5gtestbed`)
+
+1. **Configure hardware & targets (`/config`, `/targets`):** Register Proxmox nodes (e.g., `hermes2` `192.168.0.233`), network topology, and edge devices.
+2. **Register testbed project (`/projects/new`):** Select profile **`ansible_testbed`** pointing to a repository implementing `testbed.yml` + the 5 Ansible lifecycle playbooks.
+3. **Launch an experiment (`/runs`):** Choose the project, target environment, and parameters. The orchestrator queues the run (FIFO), executes provisioning and measurement, and registers Prometheus targets dynamically (`file_sd_configs`).
+4. **Monitor live Digital Shadow:** Open **Grafana** (`https://192.168.0.242/d/sctest217_runs/sctest217-digital-shadow-runs`) and filter by `run_id`.
+5. **Inspect history & archive (`/runs/history`):** Completed runs automatically collect artifacts into **`01-bronze`** in Kadi4Mat. From there, continue with the same **JupyterLab → `02-silver` → `03-gold` → Zenodo DOI** workflow as Mode A.
