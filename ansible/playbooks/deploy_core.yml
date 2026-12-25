@@ -61,7 +61,7 @@
   roles:
     - role: jupyter_hub_lite
 
-- name: "8. Volitelná HTTPS reverse proxy (nginx :443) na CT 311–315 (pokud existují certifikáty v {{ tls_certs_dir }})"
+- name: "8. Volitelná HTTPS reverse proxy (nginx :443) na CT 311–315"
   hosts: sctest217_core_cluster
   become: true
   tags: [tls, https]
