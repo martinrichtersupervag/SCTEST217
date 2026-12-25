@@ -482,7 +482,7 @@ class TestRunOrchestrator:
             return (
                 checkout_dir,
                 info["contract"],
-                [{"repo_name": run_rec["project_id"], "git_url": repo_url, "branch": info["branch"], "commit_sha": info["commit_sha"]}],
+                [{"repo_name": run_rec["project_id"], "git_url": info["repo_url"], "branch": info["branch"], "commit_sha": info["commit_sha"]}],
             )
 
         if self.testbed_repo_dir and (self.testbed_repo_dir / "testbed.yml").exists():
