@@ -57,9 +57,10 @@
   ansible.builtin.shell: |
     pct push {{ item.ctid }} /tmp/sctest217_lxc_keys /tmp/authorized_keys
     pct exec {{ item.ctid }} -- bash -c "
+      set -e
       export DEBIAN_FRONTEND=noninteractive
       apt-get update -qq
-      apt-get install -y -qq openssh-server python3 python3-venv python3-pip curl ca-certificates git rsync sqlite3 >/dev/null
+      apt-get install -y -qq --no-install-recommends openssh-server python3 python3-venv python3-pip curl ca-certificates git rsync sqlite3 >/dev/null
       mkdir -p /root/.ssh
       chmod 700 /root/.ssh
       cat /tmp/authorized_keys >> /root/.ssh/authorized_keys
