@@ -39,6 +39,7 @@ echo "KEY_INSTALLED"
 """
 
 POSIX_PROBE_SCRIPT = r"""
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 HOST_NAME="$(hostname -s 2>/dev/null || uname -n 2>/dev/null || echo '')"
 ARCH="$(uname -m 2>/dev/null || echo unknown)"
 CPU="$(nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 1)"
@@ -173,8 +174,18 @@ def bootstrap_target_ssh(
     """Nahraje verejny SSH klic orchestratoru na cil pomoci jednorazoveho hesla (`sshpass -e`).
 
     Heslo se neuklada na disk ani do databaze. Podporuje OpenSSH i OpenWrt Dropbear.
-    Po nahrani klice ihned overi bezheslove prihlaseni a nacte HW/OS specifikaci.
+    Pokud uz bezheslovy SSH klic na stroji funguje, rovnou vrati vysledek autodetekce.
     """
+    existing = probe_target_ssh(
+        mgmt_ip=mgmt_ip,
+        ssh_user=ssh_user,
+        ssh_port=ssh_port,
+        ssh_dir=ssh_dir,
+        timeout_s=min(timeout_s, 6),
+    )
+    if existing.get("ok"):
+        return existing
+
     if not password:
         raise ValueError("Pro prvotní nahrání SSH klíče je nutné zadat jednorázové heslo.")
     if not shutil.which("sshpass"):

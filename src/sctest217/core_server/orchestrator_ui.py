@@ -163,12 +163,19 @@ def render_targets_page(
     for t in targets:
         st = t.get("ssh_status") or "UNCONFIGURED"
         tid_esc = html.escape(t["target_id"])
-        actions = (
-            f"<form method='POST' action='/ui/targets/{tid_esc}/probe' style='margin-bottom:4px;'>"
-            f"<button type='submit' class='small secondary'>🔍 Ověřit SSH &amp; HW</button></form>"
+        pw_form = (
             f"<form method='POST' action='/ui/targets/{tid_esc}/bootstrap' style='display:flex;gap:4px;align-items:center;'>"
             f"<input type='password' name='password' placeholder='Jednorázové heslo' required style='width:125px;padding:3px 6px;font-size:0.78rem;'>"
             f"<button type='submit' class='small' style='background:#059669;'>🔑 Nahrát klíč</button></form>"
+        )
+        actions = (
+            f"<form method='POST' action='/ui/targets/{tid_esc}/probe' style='margin-bottom:4px;'>"
+            f"<button type='submit' class='small secondary'>🔍 Ověřit SSH &amp; HW</button></form>"
+            + (
+                f"<details style='font-size:0.76rem;color:#64748b;'><summary style='cursor:pointer;'>🔑 Znovu nahrát klíč</summary><div style='margin-top:4px;'>{pw_form}</div></details>"
+                if st == "READY"
+                else pw_form
+            )
         )
         rows_list.append(
             f"<tr>"
