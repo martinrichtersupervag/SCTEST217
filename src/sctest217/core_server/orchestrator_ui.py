@@ -195,6 +195,12 @@ def render_targets_page(
       <a href="/config">HW sestavy &amp; sítě</a>
       <a href="/targets" class="active">Registrované počítače &amp; SSH</a>
     </div>
+    <div class="msg" style="background:#f0fdfa;border-color:#99f6e4;color:#115e59;">
+      ℹ️ <b>Sdílený pool pro všechny projekty:</b> registrované počítače nejsou vázané na jeden projekt, ale na zvolené
+      <b>Prostředí / HW sestavu</b> (např. <code>home</code>). Při spouštění běhu v <code>/runs</code> vyberete
+      <i>projekt</i> i <i>HW sestavu</i> – orchestrátor použije všechny uzly v dané sestavě.
+      Projekty typu <code>external_rdm</code> (např. <code>icaros48</code>) tyto cíle nepotřebují.
+    </div>
     {pubkey_html}
     <div class="card">
       <h3>Přidat / aktualizovat výpočetní uzel (Proxmox, RPi, Banana Pi, OpenWrt router)</h3>

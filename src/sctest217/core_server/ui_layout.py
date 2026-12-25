@@ -194,24 +194,29 @@ def render_shell(
     extra_head: str = "",
 ) -> str:
     """Obalí obsah stránky jednotným petrol/teal horním menu a toast notifikací."""
-    kadi_url = os.environ.get("SCTEST217_KADI_HOST", "http://192.168.0.240").rstrip("/")
-    zenodo_url = os.environ.get("SCTEST217_ZENODO_URL", "http://192.168.0.240:8095").rstrip("/")
+    kadi_raw = os.environ.get("SCTEST217_KADI_HOST", "https://192.168.0.240").rstrip("/")
+    kadi_ip = kadi_raw.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
     mon_ip = os.environ.get("SCTEST217_MONITORING_HOST", "192.168.0.242")
     git_ip = os.environ.get("SCTEST217_GIT_HOST", "192.168.0.243")
     jup_ip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244")
     jup_tok = os.environ.get("SCTEST217_JUPYTER_TOKEN", "sctest217")
-    grafana_url = f"http://{mon_ip}:3000/d/sctest217_runs/sctest217-digital-shadow-runs"
-    forgejo_url = f"http://{git_ip}:3000"
-    jupyter_url = f"http://{jup_ip}:8888/lab?token={jup_tok}"
+    kadi_url = f"https://{kadi_ip}"
+    zenodo_url = f"https://{kadi_ip}:8443"
+    grafana_url = f"https://{mon_ip}/d/sctest217_runs/sctest217-digital-shadow-runs"
+    forgejo_url = f"https://{git_ip}"
+    jupyter_url = f"https://{jup_ip}/lab?token={jup_tok}"
 
     proj_links = ""
+    proj_opts = ""
     if projects:
         for p in projects:
             pid = html.escape(str(p.get("project_id", "")))
             pname = html.escape(str(p.get("name") or pid))
-            proj_links += f'<a href="/projects/{pid}">📁 {pid} – {pname}</a>'
+            proj_links += f'<a href="/projects/{pid}" data-proj-link="{pid}">📁 {pid} – {pname}</a>'
+            proj_opts += f'<option value="{pid}">{pid}</option>'
     else:
-        proj_links = '<a href="/projects/5gtestbed">📁 5gtestbed</a>'
+        proj_links = '<a href="/projects/5gtestbed" data-proj-link="5gtestbed">📁 5gtestbed</a>'
+        proj_opts = '<option value="5gtestbed">5gtestbed</option>'
 
     user_opts = ""
     u_list = users or []
@@ -273,12 +278,12 @@ def render_shell(
       <div class="dd">
         <button type="button">Služby &amp; API ▾</button>
         <div class="dd-menu">
-          <div class="dd-hdr">Externí platformy</div>
-          <a href="{jupyter_url}" target="_blank">🔬 JupyterLab – Analýzy (:8888)</a>
-          <a href="{grafana_url}" target="_blank">📊 Grafana – Monitoring (:3000)</a>
-          <a href="{kadi_url}" target="_blank">📦 Kadi4Mat – FAIR RDM (:80)</a>
-          <a href="{forgejo_url}" target="_blank">🦊 Forgejo – Lokální Git (:3000)</a>
-          <a href="{zenodo_url}" target="_blank">🔖 Zenodo Sandbox DOI (:8095)</a>
+          <div class="dd-hdr">Externí platformy (HTTPS)</div>
+          <a href="{jupyter_url}" target="_blank">🔬 JupyterLab – Analýzy (HTTPS)</a>
+          <a href="{grafana_url}" target="_blank">📊 Grafana – Monitoring (HTTPS)</a>
+          <a href="{kadi_url}" target="_blank">📦 Kadi4Mat – FAIR RDM (HTTPS)</a>
+          <a href="{forgejo_url}" target="_blank">🦊 Forgejo – Lokální Git (HTTPS)</a>
+          <a href="{zenodo_url}" target="_blank">🔖 Zenodo Sandbox DOI (:8443 HTTPS)</a>
           <div class="dd-sep"></div>
           <div class="dd-hdr">REST API (JSON)</div>
           <a href="/api/v1/runs" target="_blank">{{}} API: Běhy</a>
@@ -297,6 +302,12 @@ def render_shell(
     </div>
 
     <div class="topbar-right">
+      <div class="op-picker" title="Aktivní projekt (přepne na detail projektu)">
+        <span>📁</span>
+        <select id="globalProjectSelect" onchange="setActiveProject(this.value, true)">
+          {proj_opts}
+        </select>
+      </div>
       <div class="op-picker" title="Aktivní operátor (uložen v prohlížeči)">
         <span>👤</span>
         <select id="globalOperatorSelect" onchange="setActiveOperator(this.value)">
@@ -318,6 +329,46 @@ def render_shell(
       document.querySelectorAll('select[data-sync-operator], input[data-sync-operator]').forEach(el => {{ el.value = name; }});
     }} catch (e) {{}}
   }}
+  function setActiveProject(pid, navigate) {{
+    try {{
+      localStorage.setItem('sctest_active_project', pid);
+      document.cookie = 'sctest_project=' + encodeURIComponent(pid) + '; path=/; max-age=31536000';
+      highlightActiveProject(pid);
+      if (navigate && pid) {{
+        window.location.href = '/projects/' + encodeURIComponent(pid);
+      }}
+    }} catch (e) {{}}
+  }}
+  function highlightActiveProject(pid) {{
+    document.querySelectorAll('[data-proj-link]').forEach(a => {{
+      if (a.getAttribute('data-proj-link') === pid) {{
+        a.style.background = '#e6fffa';
+        a.style.fontWeight = '700';
+        a.style.color = '#0f4c4a';
+        a.style.borderLeft = '3px solid #14b8a6';
+      }} else {{
+        a.style.background = '';
+        a.style.fontWeight = '';
+        a.style.color = '';
+        a.style.borderLeft = '';
+      }}
+    }});
+  }}
+  (function initProject() {{
+    try {{
+      const sel = document.getElementById('globalProjectSelect');
+      if (!sel) return;
+      const m = window.location.pathname.match(/^\\/projects\\/([^/]+)/);
+      let pid = (m && m[1] !== 'new') ? decodeURIComponent(m[1]) : localStorage.getItem('sctest_active_project');
+      if (pid && Array.from(sel.options).some(o => o.value === pid)) {{
+        sel.value = pid;
+        localStorage.setItem('sctest_active_project', pid);
+      }} else {{
+        pid = sel.value;
+      }}
+      highlightActiveProject(pid);
+    }} catch (e) {{}}
+  }})();
   (function initOperator() {{
     try {{
       const saved = localStorage.getItem('sctest_active_operator');
