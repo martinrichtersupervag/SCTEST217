@@ -26,12 +26,14 @@
     - "/workspace"
     - "/etc/sctest217"
 
-- name: "Synchronizace zdrojového kódu SCTEST217 SDK do CT 315"
-  ansible.builtin.shell: |
-    rsync -a --delete --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
-      -e "ssh -o StrictHostKeyChecking=no" \
-      "{{ playbook_dir }}/../../" "root@{{ ansible_host }}:{{ sctest217_src_dir }}/"
-  delegate_to: localhost
+- name: "Nasazení zdrojového kódu SCTEST217 přes Git (pouze git clone / git pull)"
+  ansible.builtin.git:
+    repo: "{{ sctest217_repo_url | default('https://github.com/martinrichtersupervag/SCTEST217.git') }}"
+    dest: "{{ sctest217_src_dir }}"
+    version: "{{ sctest217_repo_version | default('main') }}"
+    update: true
+    force: false
+    accept_hostkey: true
 
 - name: "Vytvoření /etc/sctest217/jupyter.env"
   ansible.builtin.copy:

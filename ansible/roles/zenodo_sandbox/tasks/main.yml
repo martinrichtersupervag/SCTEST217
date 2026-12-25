@@ -10,8 +10,8 @@
     if [ ! -d {{ sctest217_base_dir }}/.venv ]; then
       python3 -m venv {{ sctest217_base_dir }}/.venv
       {{ sctest217_base_dir }}/.venv/bin/pip install --upgrade pip
-      {{ sctest217_base_dir }}/.venv/bin/pip install -q -e {{ sctest217_src_dir }}
     fi
+    {{ sctest217_base_dir }}/.venv/bin/pip install -q -e {{ sctest217_src_dir }}
     cat > /etc/systemd/system/sctest217-zenodo-sandbox.service << 'EOF'
     [Unit]
     Description=SCTEST217 Local Zenodo Sandbox & Test DOI Server (Port 8095)

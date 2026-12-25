@@ -307,15 +307,21 @@
       }
       {% endraw %}
 
-- name: "Povolení anonymního přístupu a světlého motivu v Grafaně"
-  ansible.builtin.lineinfile:
-    path: /etc/grafana/grafana.ini
-    regexp: "{{ item.regexp }}"
-    line: "{{ item.line }}"
-  loop:
-    - { regexp: '^[; ]*enabled = (true|false)', line: 'enabled = true' }
-    - { regexp: '^[; ]*org_role = (Viewer|Editor|Admin)', line: 'org_role = Admin' }
-    - { regexp: '^[; ]*default_theme = (dark|light|system)', line: 'default_theme = light' }
+- name: "Povolení anonymního přístupu a světlého motivu v Grafaně (systemd drop-in)"
+  ansible.builtin.file:
+    path: /etc/systemd/system/grafana-server.service.d
+    state: directory
+    mode: "0755"
+
+- name: "Zápis Grafana Environment override (/etc/systemd/system/grafana-server.service.d/sctest217.conf)"
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/grafana-server.service.d/sctest217.conf
+    mode: "0644"
+    content: |
+      [Service]
+      Environment="GF_AUTH_ANONYMOUS_ENABLED=true"
+      Environment="GF_AUTH_ANONYMOUS_ORG_ROLE=Admin"
+      Environment="GF_USERS_DEFAULT_THEME=light"
 
 - name: "Restart a povolení služeb Prometheus a Grafana"
   ansible.builtin.systemd:

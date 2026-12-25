@@ -3,12 +3,16 @@
 # SCTEST217 – Nasazení sdíleného lehkého jádra na hermes (192.168.0.232)
 #   CT 311 (sctest217-kadi, 192.168.0.240): Kadi4Mat (:80) + Lokální Zenodo Sandbox (:8095)
 #   CT 312 (sctest217-core, 192.168.0.241): SCTEST217 Core Dashboard & Registry (:8501)
+#   CT 313 (sctest217-monitoring, 192.168.0.242): Prometheus (:9090) + Grafana (:3000)
+#   CT 314 (sctest217-git, 192.168.0.243): Forgejo Git (:3000)
+#   CT 315 (sctest217-jupyter, 192.168.0.244): Sdílený JupyterLab (:8888)
 # ==============================================================================
 
-- name: "1. Provisioning LXC CT 311 a CT 312 na Proxmox uzlu pve_hermes (192.168.0.232)"
+- name: "1. Provisioning LXC CT 311–315 a SSH klíčů na Proxmox uzlu pve_hermes (192.168.0.232)"
   hosts: pve_hermes
   become: true
-  tags: [lxc, provision]
+  # tag 'always' zajistí, že SSH klíče a existence kontejnerů se ověří i při spuštění dílčího tagu (např. --tags jupyter)
+  tags: [always, lxc, provision]
   vars:
     target_lxc_list: "{{ sctest217_core_containers }}"
   roles:

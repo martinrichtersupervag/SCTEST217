@@ -40,12 +40,13 @@
     mode: "0755"
     timeout: 120
 
-- name: "Konfigurace /etc/forgejo/app.ini (SQLite, HTTP :3000)"
+- name: "Konfigurace /etc/forgejo/app.ini (SQLite, HTTP :3000; zachovat po prvotním nastavení)"
   ansible.builtin.copy:
     dest: /etc/forgejo/app.ini
     owner: root
     group: git
     mode: "0660"
+    force: false
     content: |
       APP_NAME = SCTEST217 Git (Forgejo)
       RUN_USER = git

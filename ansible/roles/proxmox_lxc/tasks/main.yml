@@ -1,6 +1,9 @@
 ---
 - name: "Sestavení autorizovaných SSH klíčů pro LXC kontejnery SCTEST217"
   ansible.builtin.shell: |
+    if [ ! -f /root/.ssh/id_ed25519 ]; then
+      ssh-keygen -t ed25519 -N "" -f /root/.ssh/id_ed25519 >/dev/null
+    fi
     cat /root/.ssh/authorized_keys /root/.ssh/*.pub 2>/dev/null > /tmp/sctest217_lxc_keys_raw || true
     echo "{{ cluster_root_ssh_pubkey }}" >> /tmp/sctest217_lxc_keys_raw
     sort -u /tmp/sctest217_lxc_keys_raw > /tmp/sctest217_lxc_keys

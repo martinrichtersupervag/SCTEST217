@@ -10,12 +10,14 @@
     - "/opt/sctest217/project/notebooks"
     - "/opt/sctest217/project/data"
 
-- name: "Synchronizace klientského SDK SCTEST217 do projektového LXC"
-  ansible.builtin.shell: |
-    rsync -a --delete --exclude='.git' --exclude='__pycache__' --exclude='.venv' \
-      -e "ssh -o StrictHostKeyChecking=no" \
-      "{{ playbook_dir }}/../../" "root@{{ ansible_host }}:{{ sctest217_src_dir }}/"
-  delegate_to: localhost
+- name: "Nasazení klientského SDK SCTEST217 přes Git (pouze git clone / git pull)"
+  ansible.builtin.git:
+    repo: "{{ sctest217_repo_url | default('https://github.com/martinrichtersupervag/SCTEST217.git') }}"
+    dest: "{{ sctest217_src_dir }}"
+    version: "{{ sctest217_repo_version | default('main') }}"
+    update: true
+    force: false
+    accept_hostkey: true
 
 - name: "Vygenerování .env pro projekt {{ project_id }}"
   ansible.builtin.template:
