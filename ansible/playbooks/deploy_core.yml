@@ -60,3 +60,20 @@
   tags: [jupyter]
   roles:
     - role: jupyter_hub_lite
+
+- name: "8. Volitelná HTTPS reverse proxy (nginx :443) na CT 311–315 (pokud existují certifikáty v {{ tls_certs_dir }})"
+  hosts: sctest217_core_cluster
+  become: true
+  tags: [tls, https]
+  vars:
+    tls_upstream_map:
+      sctest217-kadi: { port: "{{ kadi_port | default(80) }}", redirect: false, max_body: "1G" }
+      sctest217-core: { port: "{{ core_port | default(8501) }}", redirect: true, max_body: "256M" }
+      sctest217-monitoring: { port: 3000, redirect: true, max_body: "64M" }
+      sctest217-git: { port: "{{ git_port | default(3000) }}", redirect: true, max_body: "512M" }
+      sctest217-jupyter: { port: "{{ project_jupyter_port | default(8888) }}", redirect: true, max_body: "512M" }
+    tls_upstream_port: "{{ tls_upstream_map[inventory_hostname].port }}"
+    tls_redirect_http: "{{ tls_upstream_map[inventory_hostname].redirect }}"
+    tls_max_body_size: "{{ tls_upstream_map[inventory_hostname].max_body }}"
+  roles:
+    - role: tls_proxy

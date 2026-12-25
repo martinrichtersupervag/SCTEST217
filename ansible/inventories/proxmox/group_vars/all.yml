@@ -90,6 +90,8 @@ sctest217_data_dir: "/opt/sctest217/data"
 sctest217_logs_dir: "/opt/sctest217/logs"
 kadi_base_dir: "/opt/kadi"
 es_java_opts: "-Xms384m -Xmx384m"
+# Adresář na control node (pve_hermes) s předpřipravenými TLS certifikáty (mimo Git!)
+tls_certs_dir: "/etc/sctest217/tls"
 
 # Výchozí parametry pro nově vytvářené projektové LXC instance na pve_hermes
 project_default_pve_node: "pve_hermes"

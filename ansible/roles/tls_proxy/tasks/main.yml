@@ -1,0 +1,118 @@
+---
+# ==============================================================================
+# SCTEST217 – Volitelný HTTPS reverse proxy (nginx :443 -> lokální HTTP služba)
+# Certifikáty se načítají z kontrolního hostitele (pve_hermes) z {{ tls_certs_dir }}
+# (NIKDY se necommitují do Gitu):
+#   1) per-host: {{ tls_certs_dir }}/{{ inventory_hostname }}.pem (+ -key.pem)
+#   2) sdílený:  {{ tls_certs_dir }}/sctest217.pem (+ -key.pem)
+# Pokud certifikát neexistuje, role se bezpečně přeskočí.
+# ==============================================================================
+
+- name: "Kontrola dostupnosti per-host nebo sdíleného TLS certifikátu na control node"
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  delegate_to: localhost
+  loop:
+    - "{{ tls_certs_dir }}/{{ inventory_hostname }}.pem"
+    - "{{ tls_certs_dir }}/{{ inventory_hostname }}-key.pem"
+    - "{{ tls_certs_dir }}/sctest217.pem"
+    - "{{ tls_certs_dir }}/sctest217-key.pem"
+  register: tls_cert_stats
+
+- name: "Výběr páru certifikát/klíč (preferuje per-host, fallback na sdílený sctest217.pem)"
+  ansible.builtin.set_fact:
+    tls_selected_cert: >-
+      {{
+        (tls_certs_dir ~ '/' ~ inventory_hostname ~ '.pem')
+        if (tls_cert_stats.results[0].stat.exists and tls_cert_stats.results[1].stat.exists)
+        else ((tls_certs_dir ~ '/sctest217.pem')
+        if (tls_cert_stats.results[2].stat.exists and tls_cert_stats.results[3].stat.exists)
+        else '')
+      }}
+    tls_selected_key: >-
+      {{
+        (tls_certs_dir ~ '/' ~ inventory_hostname ~ '-key.pem')
+        if (tls_cert_stats.results[0].stat.exists and tls_cert_stats.results[1].stat.exists)
+        else ((tls_certs_dir ~ '/sctest217-key.pem')
+        if (tls_cert_stats.results[2].stat.exists and tls_cert_stats.results[3].stat.exists)
+        else '')
+      }}
+
+- name: "Přeskočení TLS proxy – certifikát nenalezen v {{ tls_certs_dir }}"
+  ansible.builtin.debug:
+    msg: "TLS certifikát pro {{ inventory_hostname }} nebyl nalezen v {{ tls_certs_dir }} – HTTPS proxy přeskočena."
+  when: tls_selected_cert == ''
+
+- name: "Konfigurace nginx HTTPS reverse proxy (:443 -> 127.0.0.1:{{ tls_upstream_port }})"
+  when: tls_selected_cert != ''
+  block:
+    - name: "Instalace nginx (--no-install-recommends, IPv4, bez předčasného startu na :80)"
+      ansible.builtin.shell: |
+        set -e
+        if ! command -v nginx >/dev/null 2>&1; then
+          export DEBIAN_FRONTEND=noninteractive
+          printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+          chmod +x /usr/sbin/policy-rc.d
+          trap 'rm -f /usr/sbin/policy-rc.d' EXIT
+          apt-get update -qq -o Acquire::ForceIPv4=true
+          apt-get install -y -qq -o Acquire::ForceIPv4=true --no-install-recommends nginx >/dev/null
+        fi
+      changed_when: false
+
+    - name: "Vytvoření adresáře /etc/nginx/ssl"
+      ansible.builtin.file:
+        path: /etc/nginx/ssl
+        state: directory
+        mode: "0700"
+
+    - name: "Nahrání TLS certifikátu"
+      ansible.builtin.copy:
+        src: "{{ tls_selected_cert }}"
+        dest: /etc/nginx/ssl/sctest217.pem
+        mode: "0644"
+      register: tls_cert_copied
+
+    - name: "Nahrání TLS privátního klíče"
+      ansible.builtin.copy:
+        src: "{{ tls_selected_key }}"
+        dest: /etc/nginx/ssl/sctest217-key.pem
+        mode: "0600"
+      register: tls_key_copied
+
+    - name: "Odstranění výchozího nginx site (pokud spravujeme port 80)"
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      register: tls_default_removed
+
+    - name: "Konfigurace nginx site sctest217-tls"
+      ansible.builtin.template:
+        src: nginx_tls.conf.j2
+        dest: /etc/nginx/sites-available/sctest217-tls.conf
+        mode: "0644"
+      register: tls_conf_changed
+
+    - name: "Aktivace site sctest217-tls"
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/sctest217-tls.conf
+        dest: /etc/nginx/sites-enabled/sctest217-tls.conf
+        state: link
+      register: tls_link_changed
+
+    - name: "Ověření konfigurace nginx (nginx -t)"
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: "Povolení a restart/reload služby nginx"
+      ansible.builtin.systemd:
+        name: nginx
+        enabled: true
+        state: "{{ 'restarted' if (tls_cert_copied.changed or tls_key_copied.changed or tls_conf_changed.changed or tls_link_changed.changed or tls_default_removed.changed) else 'started' }}"
+
+    - name: "Čekání na dostupnost HTTPS (:443)"
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: 443
+        state: started
+        delay: 1
+        timeout: 30
