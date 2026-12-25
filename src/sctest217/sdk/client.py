@@ -151,9 +151,16 @@ class TestbedClient:
         if tag:
             tags.append(tag.strip())
         params["tag"] = tags
+        params["tag_operator"] = "and"
         r = requests.get(f"{self.kadi.host}/api/records", headers=self._headers(), params=params, timeout=15)
         r.raise_for_status()
+        required = {t.lower() for t in tags}
         items = r.json().get("items", [])
+        filtered = [
+            item
+            for item in items
+            if required.issubset({str(t).lower() for t in item.get("tags", [])})
+        ]
         return [
             {
                 "id": item.get("id"),
@@ -164,7 +171,7 @@ class TestbedClient:
                 "created_at": item.get("created_at"),
                 "last_modified": item.get("last_modified"),
             }
-            for item in items
+            for item in filtered
         ]
 
     def fetch_record(self, identifier: str, dest_dir: Optional[Path | str] = None) -> Path:
