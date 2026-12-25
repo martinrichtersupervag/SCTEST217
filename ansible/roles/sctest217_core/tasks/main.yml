@@ -29,7 +29,7 @@
 
 - name: "Nasazení zdrojového kódu SCTEST217 přes Git (pouze git clone / git pull)"
   ansible.builtin.git:
-    repo: "{{ sctest217_repo_url | default('git@github.com:martinrichtersupervag/SCTEST217.git') }}"
+    repo: "{{ sctest217_repo_url | default('https://github.com/martinrichtersupervag/SCTEST217.git') }}"
     dest: "{{ sctest217_src_dir }}"
     version: "{{ sctest217_repo_version | default('main') }}"
     update: true
