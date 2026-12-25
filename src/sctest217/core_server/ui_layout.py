@@ -215,8 +215,8 @@ def render_shell(
             proj_links += f'<a href="/projects/{pid}" data-proj-link="{pid}">📁 {pid} – {pname}</a>'
             proj_opts += f'<option value="{pid}">{pid}</option>'
     else:
-        proj_links = '<a href="/projects/5gtestbed" data-proj-link="5gtestbed">📁 5gtestbed</a>'
-        proj_opts = '<option value="5gtestbed">5gtestbed</option>'
+        proj_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(zatím žádný projekt)</span>'
+        proj_opts = '<option value="">(žádný projekt)</option>'
 
     user_opts = ""
     u_list = users or []
