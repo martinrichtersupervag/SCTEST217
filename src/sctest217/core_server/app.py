@@ -150,11 +150,11 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                             ssh_checked_at=now,
                             os_info=res.get("os_info", ""),
                             dds_ip=t.get("dds_ip", ""),
-                            dds_iface=t.get("dds_iface", "eth0"),
+                            dds_iface=res.get("dds_iface") or t.get("dds_iface", "eth0"),
                             arch=res.get("arch", t["arch"]),
                             cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
                             ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
-                            disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                            disk_total_gb=float(res.get("disk_total_gb") or t.get("disk_total_gb", 250.0)),
                             disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
                         )
                     self._send_json(200 if res.get("ok") else 400, res)
@@ -896,11 +896,11 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                             ssh_checked_at=now,
                             os_info=res.get("os_info", ""),
                             dds_ip=t.get("dds_ip", ""),
-                            dds_iface=t.get("dds_iface", "eth0"),
+                            dds_iface=res.get("dds_iface") or t.get("dds_iface", "eth0"),
                             arch=res.get("arch", t["arch"]),
                             cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
                             ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
-                            disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                            disk_total_gb=float(res.get("disk_total_gb") or t.get("disk_total_gb", 250.0)),
                             disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
                         )
                         msg = f"✅ SSH OK na '{tid}': {res.get('os_info')} ({res.get('cpu_cores')} vCPU, {res.get('ram_total_mb')} MB RAM, {res.get('disk_free_gb')} GB free)."
@@ -1154,11 +1154,11 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                             ssh_checked_at=now,
                             os_info=res.get("os_info", ""),
                             dds_ip=t.get("dds_ip", ""),
-                            dds_iface=t.get("dds_iface", "eth0"),
+                            dds_iface=res.get("dds_iface") or t.get("dds_iface", "eth0"),
                             arch=res.get("arch", t["arch"]),
                             cpu_cores=int(res.get("cpu_cores", t["cpu_cores"])),
                             ram_total_mb=int(res.get("ram_total_mb") or t["ram_total_mb"]),
-                            disk_total_gb=float(t.get("disk_total_gb", 250.0)),
+                            disk_total_gb=float(res.get("disk_total_gb") or t.get("disk_total_gb", 250.0)),
                             disk_free_gb=float(res.get("disk_free_gb") or t["disk_free_gb"]),
                         )
                     self._send_json(200 if res.get("ok") else 400, res)
