@@ -40,3 +40,10 @@ Oba typy projektů sdílejí stejnou medailonovou strukturu v Kadi4Mat (`proj-<i
 
 - Unit testy: `$env:PYTHONPATH='src'; python -m pytest tests -v`
 - Nasazení jádra: `ansible-playbook -i ansible/inventories/proxmox/hosts.yml ansible/playbooks/deploy_core.yml`
+
+## 6. Zákaz přímých úprav na serverech (pouze Git workflow)
+
+- Veškeré úpravy kódu a konfigurace se provádějí **výhradně lokálně** v repozitáři.
+- Lokální repozitář se vždy **commitne a pushne** do vzdáleného repozitáře.
+- Na cílovém serveru / nasazení se provádí **pouze `git pull`**.
+- **Přímé úpravy souborů na serveru nejsou povoleny** (ad-hoc `scp`/`rsync` patche jsou zakázány; cílové adresáře jako `/opt/sctest217/src` mají být git repozitáře).

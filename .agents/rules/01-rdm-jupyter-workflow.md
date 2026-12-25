@@ -14,3 +14,4 @@ description: Dvourežimové FAIR RDM workflow SCTEST217 (externí měření Icar
 - **Analýzy (`in: bronze/silver` → `out: silver/gold`):** panel na `/projects/<id>` (`POST /ui/projects/<id>/analyze`) nebo interaktivně v `CT 315` přes `TestbedClient.list_records()`, `fetch_record()`, `save_silver()`, `save_gold()`.
 - **Úložiště notebooků:** zdrojáky `.ipynb` ve Forgejo Gitu (`CT 314`); vyhodnocený `.ipynb` + `.html` snapshot + `git_commit_sha` jako příloha v Kadi4Mat (`02-silver` / `03-gold`).
 - **Výuková videa:** `docs/tutorials/build_video.py` překládá symbolické `kadi_record_id` / `kadi_collection_id` a `{{ core_url }}` / `{{ kadi_url }}` / `{{ jupyter_url }}` za běhu.
+- **Zákaz přímých úprav na serverech:** veškeré úpravy se provádějí **výhradně lokálně**, lokální repozitář se vždy **commitne a pushne** a na nasazení se provádí **pouze `git pull`**. Přímé úpravy na serveru nejsou povoleny.
