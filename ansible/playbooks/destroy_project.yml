@@ -2,7 +2,8 @@
 # ==============================================================================
 # SCTEST217 – Bezpečné smazání jedné projektové LXC instance (jádro zůstává!)
 # Příklad:
-#   ansible-playbook ansible/playbooks/destroy_project.yml -e @projects/icaros48.yml
+#   ansible-playbook ansible/playbooks/destroy_project.yml \
+#     -e project_id=icaros48 -e project_ctid=320
 # ==============================================================================
 
 - name: "1. Zastavení a smazání projektového LXC CT {{ project_ctid }}"

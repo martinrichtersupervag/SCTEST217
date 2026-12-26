@@ -1,9 +1,7 @@
 ---
 # ==============================================================================
 # SCTEST217 – Vytvoření nové projektové LXC instance (Spoke)
-# Příklad spuštění:
-#   ansible-playbook ansible/playbooks/create_project.yml -e @projects/icaros48.yml
-# nebo inline:
+# Příklad spuštění (volitelně pro dedikované LXC na větším serveru):
 #   ansible-playbook ansible/playbooks/create_project.yml \
 #     -e project_id=icaros48 -e project_ctid=320 -e project_ip=192.168.0.245
 # ==============================================================================

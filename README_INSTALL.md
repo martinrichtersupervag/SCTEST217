@@ -95,11 +95,8 @@ ansible-playbook -i inventories/proxmox/hosts.yml playbooks/deploy_core.yml --ta
 ansible-playbook -i inventories/proxmox/hosts.yml playbooks/destroy_core.yml
 ```
 
-### Optional Dedicated Project LXC (`CT 320+`)
-```bash
-ansible-playbook -i inventories/proxmox/hosts.yml playbooks/create_project.yml -e @../projects/icaros48.yml
-ansible-playbook -i inventories/proxmox/hosts.yml playbooks/destroy_project.yml -e @../projects/icaros48.yml
-```
+### Creating Projects
+Projects are registered through the **SCTEST217 Core Web UI** (`http://192.168.0.241:8501/projects/new`, profile `external_rdm` or `ansible_testbed`), which automatically initializes Kadi4Mat collections (`01-bronze` / `02-silver` / `03-gold`), links the shared JupyterLab workspace (`/workspace/<project_id>/` on `CT 315`), and works with the SSH keys managed under `/targets` and the TLS certificates configured below. Static YAML manifests under `projects/` are no longer used.
 
 ---
 

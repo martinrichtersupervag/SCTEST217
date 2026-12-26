@@ -139,9 +139,9 @@ Aktivní monitoring (`CT 313`), Ansible orchestrace (`/runs`) i MikroTik SPAN js
 
 ### Krok za krokem
 1. **Založení projektu:**
-   - Na webu `http://<core_ip>:8501/` nebo přes manifest `projects/<projekt>.yml` (`ansible-playbook playbooks/create_project.yml -e @../projects/<projekt>.yml`).
-   - V Kadi4Mat se založí izolované kolekce `proj-<id>` (`01-bronze`, `02-silver`, `03-gold`).
-   - Projektový JupyterLab (`CT 320+`) je volitelný – lze pracovat čistě lokálně přes `sctest217` Python SDK.
+   - Přes webové rozhraní `http://<core_ip>:8501/projects/new` (včetně správy SSH klíčů přes `/targets` a TLS certifikátů).
+   - V Kadi4Mat se automaticky založí izolované kolekce `proj-<id>` (`01-bronze`, `02-silver`, `03-gold`) a připraví složka `/workspace/<id>/` ve sdíleném JupyterLabu (`CT 315`).
+   - Lze pracovat také čistě lokálně přes `sctest217` Python SDK.
 2. **Nahrání surových externích dat do `01-bronze` (neměnná vrstva):**
    ```python
    from sctest217 import TestbedClient
