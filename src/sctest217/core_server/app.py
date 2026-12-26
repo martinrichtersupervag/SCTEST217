@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from sctest217.config import settings
 from sctest217.core_server.orchestrator_ui import (
@@ -33,6 +33,7 @@ from sctest217.core_server.pages import (
 from sctest217.core_server.publish_pages import (
     assemble_and_optionally_publish,
     extract_header_from_form,
+    increment_version,
     list_project_jupyter_notebooks,
     list_project_kadi_records,
     render_publish_page,
@@ -412,7 +413,19 @@ def make_core_handler(
                 all_projects = registry.list_projects()
                 all_users = registry.list_users()
 
-                sel_proj = registry.get_project(req_pid) if req_pid else (all_projects[0] if all_projects else None)
+                # Pokud není ?project= v URL, vezmi aktivní projekt z pravého horního menu (cookie sctest_project)
+                cookie_pid = ""
+                raw_cookie = self.headers.get("Cookie", "")
+                for chunk in raw_cookie.split(";"):
+                    k_v = chunk.strip().split("=", 1)
+                    if len(k_v) == 2 and k_v[0].strip() == "sctest_project":
+                        cookie_pid = unquote(k_v[1].strip())
+                        break
+
+                eff_pid = req_pid or cookie_pid
+                sel_proj = registry.get_project(eff_pid) if eff_pid else None
+                if not sel_proj and all_projects:
+                    sel_proj = all_projects[0]
                 sel_pid = str(sel_proj["project_id"]) if sel_proj else ""
                 active_pat = next((u.get("kadi_pat") for u in all_users if u.get("kadi_pat")), None)
                 kadi_by_layer = list_project_kadi_records(sel_pid, kadi_pat=active_pat) if sel_pid else {"gold": [], "silver": [], "bronze": []}
@@ -606,18 +619,13 @@ def make_core_handler(
                     return
 
                 hdr_meta = extract_header_from_form(fields, project_id=pid)
+                used_version = hdr_meta["version"]
+                bump_mode = hdr_meta.get("version_bump", "0.1")
                 git_repo_url = _pf("git_repo_url")
                 git_repo_ref = _pf("git_repo_ref", "main") or "main"
-                if fields.get("save_project_header"):
-                    registry.update_project_metadata(
-                        project_id=pid,
-                        metadata_updates=hdr_meta,
-                        repo_url=git_repo_url if git_repo_url else None,
-                        repo_ref=git_repo_ref if git_repo_url else None,
-                    )
 
                 title = hdr_meta["publication_title"] or f"{pid} Dataset"
-                upload_type = _pf("upload_type", "dataset") or "dataset"
+                upload_type = hdr_meta["upload_type"]
                 layer = (_pf("layer", "GOLD") or "GOLD").upper()
                 kadi_recs = [x.strip() for x in (fields.get("kadi_records") or []) if x.strip()]
                 nbs_sel = [x.strip() for x in (fields.get("notebooks") or []) if x.strip()]
@@ -633,7 +641,7 @@ def make_core_handler(
                         authors=hdr_meta["authors"],
                         affiliation=hdr_meta["affiliation"],
                         orcid=hdr_meta["orcid"],
-                        version=hdr_meta["version"],
+                        version=used_version,
                         year=hdr_meta["year"],
                         publisher=hdr_meta["publisher"],
                         license_id=hdr_meta["license_id"],
@@ -653,6 +661,23 @@ def make_core_handler(
                         kadi_pat=active_pat,
                         zenodo_url=eff_zenodo_url,
                     )
+                    # Auto-inkrement verze v hlavičce projektu pro příští export/publikaci (+0.1 nebo +1)
+                    next_version = increment_version(used_version, bump_mode)
+                    if fields.get("save_project_header"):
+                        saved_hdr = dict(hdr_meta)
+                        saved_hdr["version"] = next_version
+                        registry.update_project_metadata(
+                            project_id=pid,
+                            metadata_updates=saved_hdr,
+                            repo_url=git_repo_url if git_repo_url else None,
+                            repo_ref=git_repo_ref if git_repo_url else None,
+                        )
+                    elif bump_mode != "none":
+                        registry.update_project_metadata(
+                            project_id=pid,
+                            metadata_updates={"version": next_version, "version_bump": bump_mode},
+                        )
+
                     if action == "export_only":
                         apath = Path(res["archive_path"])
                         data_b = apath.read_bytes()
@@ -678,7 +703,7 @@ def make_core_handler(
                         zenodo_url=res["zenodo_url"],
                         rocrate_sha256=res["archive_sha256"],
                         upload_type=upload_type,
-                        version=hdr_meta["version"],
+                        version=used_version,
                         authors=hdr_meta["authors"],
                         affiliation=hdr_meta["affiliation"],
                         license_id=hdr_meta["license_id"],
@@ -698,7 +723,7 @@ def make_core_handler(
                     )
                     self._send_redirect(
                         f"/publish?project={quote(pid)}&pub_id={int(pub_rec['id'])}&msg="
-                        + quote(f"Publikováno do Zenodo! DOI: {res['doi']} ({res['files_count']} souborů v RO-Crate).")
+                        + quote(f"Publikováno do lokálního Zenodo (v{used_version}, příští verze v{next_version})! DOI: {res['doi']}")
                     )
                 except Exception as exc:
                     self._send_redirect(f"/publish?project={quote(pid)}&msg=" + quote(f"Chyba publikace/exportu: {exc}"))

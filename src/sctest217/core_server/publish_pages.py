@@ -1,6 +1,6 @@
-"""Automatizovaná publikace do Zenodo (DOI) a elektronický RO-Crate 1.1 export:
+"""Automatizovaná publikace do lokálního Zenodo Sandboxu (DOI) a elektronický RO-Crate 1.1 export:
   - Hlavička publikačních a citačních metadat projektu (při zakládání i na detailu projektu)
-  - /publish                (3-krokový automatizovaný průvodce: parametry -> výběr dat/notebooků/kódu -> DOI / ZIP export)
+  - /publish                (3-krokový automatizovaný průvodce navázaný na aktivní projekt v horní liště)
   - /publish/download/<id>  (Stažení archivovaného RO-Crate .rocrate.zip balíčku)
 """
 
@@ -24,21 +24,64 @@ from sctest217.core_server.ui_layout import render_shell
 from sctest217.rocrate.manager import build_rocrate_zip, verify_rocrate_zip
 from sctest217.zenodo.publisher import ZenodoPublisher
 
-LICENSE_CHOICES = [
-    ("CC-BY-4.0", "CC-BY-4.0 (Creative Commons Attribution 4.0 – doporučeno pro data)"),
-    ("CC0-1.0", "CC0-1.0 (Public Domain Dedication)"),
-    ("CC-BY-SA-4.0", "CC-BY-SA-4.0 (Attribution-ShareAlike 4.0)"),
-    ("MIT", "MIT License (doporučeno pro open-source kód)"),
-    ("Apache-2.0", "Apache-2.0 License (kód a software)"),
-    ("GPL-3.0-only", "GNU GPL v3.0"),
+# Spojený výběr typu exportu a odpovídající FAIR licence (upload_type|license_id, popisek)
+EXPORT_LICENSE_PRESETS: List[Tuple[str, str]] = [
+    ("dataset|CC-BY-4.0", "📊 Datová sada (Dataset) — FAIR licence CC-BY-4.0 (doporučeno pro data)"),
+    ("dataset|CC0-1.0", "📊 Datová sada (Dataset) — FAIR licence CC0-1.0 (volné dílo / Public Domain)"),
+    ("dataset|CC-BY-SA-4.0", "📊 Datová sada (Dataset) — FAIR licence CC-BY-SA-4.0 (ShareAlike)"),
+    ("workflow|CC-BY-4.0", "🔬 Výsledky & Jupyter notebooky (.ipynb + .html) — FAIR licence CC-BY-4.0"),
+    ("software|MIT", "🐙 Celý repozitář / Zdrojový kód (GitHub / Forgejo) — licence MIT"),
+    ("software|Apache-2.0", "🐙 Celý repozitář / Zdrojový kód (GitHub / Forgejo) — licence Apache-2.0"),
+    ("software|GPL-3.0-only", "🐙 Celý repozitář / Zdrojový kód (GitHub / Forgejo) — licence GPL-3.0"),
+    ("combined|CC-BY-4.0 + MIT", "📦 Kompletní vědecký balíček (Data + Notebooky + Repozitář) — duální CC-BY-4.0 + MIT"),
 ]
 
-UPLOAD_TYPE_CHOICES = [
-    ("dataset", "📊 Datová sada (Dataset – měření Gold / Silver)"),
-    ("workflow", "🔬 Výsledky & celé Jupyter notebooky (.ipynb + .html reporty)"),
-    ("software", "🐙 Zdrojový kód / Git repozitář (GitHub / Forgejo snapshot)"),
-    ("combined", "📦 Kompletní vědecký balíček (Data + Notebooky + Zdrojový kód)"),
+VERSION_BUMP_CHOICES: List[Tuple[str, str]] = [
+    ("0.1", "Auto +0.1 po každém exportu/publikaci (1.0 → 1.1 → 1.2)"),
+    ("1", "Auto +1.0 po každém exportu/publikaci (1.0 → 2.0 → 3.0)"),
+    ("none", "Neměnit automaticky (ponechat ruční verzi)"),
 ]
+
+
+def increment_version(version: str, step: str = "0.1") -> str:
+    """Navýší řetězec verze o +0.1 (minor) nebo +1 (major) bez chyb plovoucí řádové čárky."""
+    raw = (version or "1.0").strip().lstrip("vV") or "1.0"
+    if step == "none":
+        return raw
+    parts = re.findall(r"\d+", raw)
+    if not parts:
+        return "1.1" if step == "0.1" else "2.0"
+    nums = [int(p) for p in parts]
+    if step == "1":
+        nums[0] += 1
+        if len(nums) == 1:
+            return str(nums[0])
+        for i in range(1, len(nums)):
+            nums[i] = 0
+        return ".".join(str(x) for x in nums)
+    # Výchozí step == "0.1" (minor bump)
+    if len(nums) == 1:
+        return f"{nums[0]}.1"
+    nums[1] += 1
+    for i in range(2, len(nums)):
+        nums[i] = 0
+    return ".".join(str(x) for x in nums)
+
+
+def resolve_next_version(
+    stored_version: str,
+    project_publications: List[Dict[str, Any]],
+    step: str = "0.1",
+) -> str:
+    """Zajistí, že předvyplněná verze nekoliduje s již publikovanou verzí daného projektu."""
+    ver = (stored_version or "1.0").strip() or "1.0"
+    used = {str(p.get("version") or "").strip().lstrip("vV") for p in project_publications}
+    eff_step = "0.1" if step == "none" else step
+    guard = 0
+    while ver.lstrip("vV") in used and guard < 200:
+        ver = increment_version(ver, eff_step)
+        guard += 1
+    return ver
 
 
 def _format_author_surname_first(display_name: str) -> str:
@@ -69,15 +112,31 @@ def default_bibtex_key(authors: str, year: str, project_id: str) -> str:
     return f"{surname}_{yr}_{pid}"
 
 
+def _resolve_preset(upload_type: str, license_id: str) -> str:
+    ut = (upload_type or "dataset").strip() or "dataset"
+    lic = (license_id or "CC-BY-4.0").strip() or "CC-BY-4.0"
+    combo = f"{ut}|{lic}"
+    known = {k for k, _ in EXPORT_LICENSE_PRESETS}
+    if combo in known:
+        return combo
+    # Najdi nejbližší preset podle typu nebo licence
+    for k, _ in EXPORT_LICENSE_PRESETS:
+        if k.startswith(f"{ut}|"):
+            return k
+    return "dataset|CC-BY-4.0"
+
+
 def project_publication_header(
     project: Optional[Dict[str, Any]],
     users: Optional[List[Dict[str, Any]]] = None,
+    project_publications: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, str]:
-    """Sestaví kompletní publikační hlavičku projektu (s chytrými výchozími hodnotami)."""
+    """Sestaví kompletní publikační hlavičku projektu (s chytrými výchozími hodnotami a auto-verzí)."""
     proj = project or {}
     meta = dict(proj.get("metadata") or {})
     pid = str(proj.get("project_id") or "")
     raw_title = str(proj.get("title") or pid or "")
+    is_tb = str(proj.get("profile") or "").strip().lower() == "ansible_testbed"
 
     default_author = "Richter, Martin"
     if users:
@@ -88,11 +147,20 @@ def project_publication_header(
     year_now = str(datetime.now(timezone.utc).year)
     authors = str(meta.get("authors") or default_author).strip()
     year = str(meta.get("year") or year_now).strip()
-    version = str(meta.get("version") or "1.0").strip()
+    version_bump = str(meta.get("version_bump") or "0.1").strip() or "0.1"
+    raw_version = str(meta.get("version") or "1.0").strip() or "1.0"
+    version = (
+        resolve_next_version(raw_version, project_publications, step=version_bump)
+        if project_publications
+        else raw_version
+    )
     pub_title = str(meta.get("publication_title") or raw_title).strip()
     affiliation = str(meta.get("affiliation") or "UNOB – K217").strip()
     orcid = str(meta.get("orcid") or "").strip()
-    license_id = str(meta.get("license_id") or "CC-BY-4.0").strip()
+    upload_type = str(meta.get("upload_type") or ("combined" if is_tb else "dataset")).strip()
+    default_lic = "CC-BY-4.0 + MIT" if upload_type == "combined" else ("MIT" if upload_type == "software" else "CC-BY-4.0")
+    license_id = str(meta.get("license_id") or default_lic).strip()
+    export_preset = _resolve_preset(upload_type, license_id)
     publisher = str(meta.get("publisher") or "Zenodo").strip()
     default_kw = f"SCTEST217, K217, {pid}, FAIR" if pid else "SCTEST217, K217, FAIR"
     keywords = str(meta.get("keywords") or default_kw).strip()
@@ -110,8 +178,11 @@ def project_publication_header(
         "affiliation": affiliation,
         "orcid": orcid,
         "version": version,
+        "version_bump": version_bump,
         "year": year,
-        "license_id": license_id,
+        "upload_type": export_preset.split("|", 1)[0],
+        "license_id": export_preset.split("|", 1)[1],
+        "export_preset": export_preset,
         "publisher": publisher,
         "keywords": keywords,
         "bibtex_key": bib_key,
@@ -122,21 +193,35 @@ def project_publication_header(
 
 
 def extract_header_from_form(form: Dict[str, List[str]], project_id: str = "") -> Dict[str, str]:
-    """Načte publikační hlavičku z POST formuláře (/projects/new, /projects/<id>/metadata nebo /publish)."""
+    """Načte publikační hlavičku z POST formuláře (podporuje spojený export_preset i samostatná pole)."""
     def _g(k: str, default: str = "") -> str:
         return ((form.get(k) or [default])[0] or "").strip()
+
+    preset = _g("export_preset")
+    if "|" in preset:
+        upload_type, license_id = [p.strip() for p in preset.split("|", 1)]
+    else:
+        upload_type = _g("upload_type", "dataset") or "dataset"
+        default_lic = "CC-BY-4.0 + MIT" if upload_type == "combined" else ("MIT" if upload_type == "software" else "CC-BY-4.0")
+        license_id = _g("pub_license", default_lic) or default_lic
 
     authors = _g("pub_authors", "Richter, Martin")
     year = _g("pub_year", str(datetime.now(timezone.utc).year))
     bib_key = _g("pub_bibtex_key") or (default_bibtex_key(authors, year, project_id) if project_id else "")
+    version_bump = _g("version_bump", "0.1") or "0.1"
+    if version_bump not in ("0.1", "1", "none"):
+        version_bump = "0.1"
+
     return {
         "publication_title": _g("pub_title"),
         "authors": authors,
         "affiliation": _g("pub_affiliation", "UNOB – K217"),
         "orcid": _g("pub_orcid"),
         "version": _g("pub_version", "1.0") or "1.0",
+        "version_bump": version_bump,
         "year": year,
-        "license_id": _g("pub_license", "CC-BY-4.0") or "CC-BY-4.0",
+        "upload_type": upload_type,
+        "license_id": license_id,
         "publisher": _g("pub_publisher", "Zenodo") or "Zenodo",
         "keywords": _g("pub_keywords"),
         "bibtex_key": bib_key,
@@ -240,13 +325,37 @@ def build_citations(
     }
 
 
-def render_project_header_fields_html(hdr: Dict[str, str]) -> str:
-    """ HTML pole publikační hlavičky (sdílená pro /projects/new, /projects/<id> i /publish)."""
-    lic_opts = "".join(
-        f'<option value="{html.escape(k)}"{" selected" if k == hdr["license_id"] else ""}>{html.escape(lbl)}</option>'
-        for k, lbl in LICENSE_CHOICES
+def render_project_header_fields_html(hdr: Dict[str, str], include_layer_select: bool = False, default_layer: str = "GOLD") -> str:
+    """HTML pole publikační hlavičky (spojený výběr typu exportu & FAIR licence + auto-inkrement verze)."""
+    preset_opts = "".join(
+        f'<option value="{html.escape(k)}"{" selected" if k == hdr["export_preset"] else ""}>{html.escape(lbl)}</option>'
+        for k, lbl in EXPORT_LICENSE_PRESETS
     )
+    bump_opts = "".join(
+        f'<option value="{html.escape(k)}"{" selected" if k == hdr.get("version_bump", "0.1") else ""}>{html.escape(lbl)}</option>'
+        for k, lbl in VERSION_BUMP_CHOICES
+    )
+    layer_block = ""
+    if include_layer_select:
+        layer_opts = "".join(
+            f'<option value="{k}"{" selected" if k == default_layer else ""}>{lbl}</option>'
+            for k, lbl in [
+                ("GOLD", "🥇 GOLD – Finální ověřený dataset / výsledky (Conclusion)"),
+                ("SILVER", "🥈 SILVER – Zpracovaná / analyzovaná data (Results)"),
+                ("BRONZE", "🥉 BRONZE – Surová primární měření"),
+            ]
+        )
+        layer_block = f"<label>Medailonová vrstva<select name='layer'>{layer_opts}</select></label>"
+
     return f"""
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(310px,1fr));margin-bottom:10px;">
+      <label>Typ exportu &amp; spojená FAIR licence
+        <select name="export_preset" id="pubExportPreset" onchange="if(window.onExportPresetChange) onExportPresetChange(this.value);">
+          {preset_opts}
+        </select>
+      </label>
+      {layer_block}
+    </div>
     <div class="grid">
       <label>Autor / Autoři (<code>Příjmení, Jméno</code>; více oddělte <code>;</code>)
         <input type="text" name="pub_authors" id="pubAuthors" value="{html.escape(hdr['authors'])}" placeholder="Richter, Martin">
@@ -257,20 +366,20 @@ def render_project_header_fields_html(hdr: Dict[str, str]) -> str:
       <label>ORCID autora (volitelné)
         <input type="text" name="pub_orcid" id="pubOrcid" value="{html.escape(hdr['orcid'])}" placeholder="0000-0002-1825-0097">
       </label>
-      <label>Publikační název (anglicky – pro Zenodo DOI &amp; BibTeX)
+      <label>Publikační název (anglicky – pro DOI &amp; BibTeX)
         <input type="text" name="pub_title" id="pubTitle" value="{html.escape(hdr['publication_title'])}" placeholder="např. Icaros48 – Optical Fiber Temperature Response Dataset">
       </label>
       <label>Verze (<code>version</code>)
         <input type="text" name="pub_version" id="pubVersion" value="{html.escape(hdr['version'])}" placeholder="1.0">
       </label>
+      <label>Automatické číslování verze
+        <select name="version_bump" id="pubVersionBump">{bump_opts}</select>
+      </label>
       <label>Rok publikace (<code>year</code>)
         <input type="text" name="pub_year" id="pubYear" value="{html.escape(hdr['year'])}" placeholder="2026">
       </label>
-      <label>Vydavatel (<code>publisher</code>)
+      <label>Vydavatel do citace BibTeX (<code>publisher</code>)
         <input type="text" name="pub_publisher" id="pubPublisher" value="{html.escape(hdr['publisher'])}" placeholder="Zenodo">
-      </label>
-      <label>Licence (FAIR / Open Access)
-        <select name="pub_license" id="pubLicense">{lic_opts}</select>
       </label>
       <label>BibTeX citační klíč (<code>@dataset{{klíč,...}}</code>)
         <input type="text" name="pub_bibtex_key" id="pubBibtexKey" value="{html.escape(hdr['bibtex_key'])}" placeholder="richter_2026_icaros48">
@@ -279,8 +388,8 @@ def render_project_header_fields_html(hdr: Dict[str, str]) -> str:
         <input type="text" name="pub_keywords" id="pubKeywords" value="{html.escape(hdr['keywords'])}" placeholder="SCTEST217, K217, optical fiber, FAIR">
       </label>
     </div>
-    <label style="margin-top:8px;">Publikační abstrakt / popis pro Zenodo (volitelné)
-      <textarea name="pub_description" id="pubDescription" rows="2" placeholder="Stručný anglický popis datasetu, metodiky a obsahu balíčku pro Zenodo...">{html.escape(hdr['description'])}</textarea>
+    <label style="margin-top:8px;">Publikační abstrakt / popis pro lokální Zenodo Sandbox (volitelné)
+      <textarea name="pub_description" id="pubDescription" rows="2" placeholder="Stručný anglický popis datasetu, metodiky a obsahu balíčku...">{html.escape(hdr['description'])}</textarea>
     </label>
     """
 
@@ -292,7 +401,7 @@ def render_project_header_card(
     """Rozbalovací karta na /projects/<id> pro úpravu publikační hlavičky projektu + přímý skok na /publish."""
     pid = html.escape(str(project["project_id"]))
     hdr = project_publication_header(project, users)
-    fields_html = render_project_header_fields_html(hdr)
+    fields_html = render_project_header_fields_html(hdr, include_layer_select=False)
     has_saved = bool((project.get("metadata") or {}).get("authors") or (project.get("metadata") or {}).get("publication_title"))
     badge_txt = "vyplněno v hlavičce" if has_saved else "výchozí hodnoty (klikni pro uložení)"
     badge_cls = "badge-COMPLETED" if has_saved else "badge-QUEUED"
@@ -300,14 +409,14 @@ def render_project_header_card(
     return f"""
     <details class="card" style="border-left:4px solid #6366f1;margin-top:1rem;">
       <summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-weight:700;color:#1e1b4b;">
-        <span>📋 Hlavička projektu &amp; Publikační metadata (Zenodo DOI / RO-Crate / BibTeX)
+        <span>📋 Hlavička projektu &amp; Publikační metadata (Lokální Zenodo DOI / RO-Crate / BibTeX)
           <span class="badge {badge_cls}" style="margin-left:6px;">{badge_txt}</span>
         </span>
         <a class="btn small" href="/publish?project={pid}" onclick="event.stopPropagation();">🔖 Přejít na Publikaci &amp; Export →</a>
       </summary>
       <p style="font-size:0.83rem;color:#475569;margin:0.6rem 0 0.8rem;">
         Tyto údaje tvoří trvalou hlavičku projektu <code>{pid}</code>. Automaticky se předvyplňují při každém
-        exportu RO-Crate nebo publikaci do Zenodo (kde je pak už jen zkontrolujete).
+        exportu RO-Crate nebo publikaci do lokálního Zenodo Sandboxu (kde se verze po exportu sama navýší).
       </p>
       <form method="POST" action="/ui/projects/{pid}/metadata">
         {fields_html}
@@ -321,7 +430,7 @@ def render_project_header_card(
         </div>
         <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;">
           <button type="submit">💾 Uložit hlavičku projektu</button>
-          <a class="btn secondary" href="/publish?project={pid}">🔖 Otevřít průvodce publikací do Zenodo</a>
+          <a class="btn secondary" href="/publish?project={pid}">🔖 Otevřít průvodce publikací do lokálního Zenodo</a>
         </div>
       </form>
     </details>
@@ -360,7 +469,6 @@ def list_project_jupyter_notebooks(project_id: str) -> List[Dict[str, Any]]:
     except Exception:
         pass
 
-    # Fallback přes SSH
     try:
         out_nb = subprocess.check_output(
             [
@@ -422,7 +530,6 @@ def _fetch_jupyter_notebooks_to_dir(
         local_nb = dest_dir / safe_name
         fetched = False
 
-        # 1. Primárně přes JupyterLab REST Contents API
         try:
             r = requests.get(
                 f"http://{jip}:{jport}/api/contents/{project_id}/notebooks/{safe_name}",
@@ -441,7 +548,6 @@ def _fetch_jupyter_notebooks_to_dir(
         except Exception:
             pass
 
-        # 2. Fallback přes SSH cat
         if not fetched:
             try:
                 raw_nb = subprocess.check_output(
@@ -462,7 +568,6 @@ def _fetch_jupyter_notebooks_to_dir(
             if export_html:
                 html_path = local_nb.with_suffix(".html")
                 rendered = False
-                # Zkus lokální nbconvert, případně na CT 315 přes SSH
                 for cmd in (
                     ["jupyter", "nbconvert", "--to", "html", "--output", html_path.name, "--output-dir", str(dest_dir), str(local_nb)],
                     ["python3", "-m", "nbconvert", "--to", "html", "--output", html_path.name, "--output-dir", str(dest_dir), str(local_nb)],
@@ -509,7 +614,6 @@ def _snapshot_git_repository(
     clean_url = repo_url.strip()
     ref = (repo_ref or "").strip()
 
-    # Zkus rychlý mělký klon větve/tagu; pokud je ref konkrétní commit SHA, udělej plný klon + checkout
     cloned = False
     if ref:
         res = subprocess.run(
@@ -671,7 +775,6 @@ def assemble_and_optionally_publish(
                 "Nebyl vybrán žádný obsah k zabalení (označ alespoň 1 Kadi4Mat záznam, Jupyter notebook, Git repozitář nebo přilož soubor)."
             )
 
-        # Předběžné citace do archivu (před přidělením finálního DOI použijeme předběžné / po publikaci přepíšeme v DB)
         prelim_cit = build_citations(
             project_id=project_id,
             title=title,
@@ -789,7 +892,7 @@ def assemble_and_optionally_publish(
 
 
 # ==============================================================================
-# HTML Stránka /publish (Automatizovaná publikace do Zenodo & RO-Crate export)
+# HTML Stránka /publish (navázaná na aktivní projekt z horního menu)
 # ==============================================================================
 
 def render_publish_page(
@@ -804,17 +907,13 @@ def render_publish_page(
     zenodo_public_url: str = "",
     toast_message: str = "",
 ) -> str:
-    """3-krokový automatizovaný průvodce publikací do Zenodo a exportem RO-Crate 1.1."""
+    """3-krokový automatizovaný průvodce publikací do lokálního Zenodo Sandboxu a exportem RO-Crate 1.1."""
     pid = str(selected_project["project_id"]) if selected_project else ""
-    hdr = project_publication_header(selected_project, users)
+    ptitle = str((selected_project or {}).get("title") or pid)
+    proj_pubs = [p for p in publications if str(p.get("project_id")) == pid]
+    hdr = project_publication_header(selected_project, users, project_publications=proj_pubs)
 
-    proj_opts = "".join(
-        f'<option value="{html.escape(str(p["project_id"]))}"{" selected" if str(p["project_id"]) == pid else ""}>'
-        f'{html.escape(str(p["project_id"]))} – {html.escape(str(p.get("title", "")))}</option>'
-        for p in projects
-    ) or '<option value="">(nejprve zaregistrujte projekt)</option>'
-
-    # --- Banner s hotovou publikací a citací (Data/Code Availability + BibTeX jako na obrázku) ---
+    # --- Banner s hotovou publikací a citací (Data/Code Availability + BibTeX) ---
     result_banner = ""
     if highlighted_pub:
         hp = highlighted_pub
@@ -839,7 +938,7 @@ def render_publish_page(
             else ""
         )
         zen_btn = (
-            f'<a class="btn secondary" href="{html.escape(zenodo_public_url or hp.get("zenodo_url",""))}" target="_blank">↗ Otevřít v Zenodo Sandboxu</a>'
+            f'<a class="btn secondary" href="{html.escape(zenodo_public_url or hp.get("zenodo_url",""))}" target="_blank">↗ Otevřít v lokálním Zenodo Sandboxu</a>'
             if (zenodo_public_url or hp.get("zenodo_url"))
             else ""
         )
@@ -849,19 +948,20 @@ def render_publish_page(
         bundled_list = ", ".join(f"<code>{html.escape(x)}</code>" for x in (man.get("bundled_arcnames") or [])[:12])
         if len(man.get("bundled_arcnames") or []) > 12:
             bundled_list += f" … (+{len(man['bundled_arcnames']) - 12} dalších)"
+        bundled_div = f'<div style="font-size:0.8rem;color:#475569;margin-top:4px;">Zabalený obsah: {bundled_list}</div>' if bundled_list else ""
 
         result_banner = f"""
         <div class="card" style="border-left:5px solid #059669;background:#f0fdf4;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
             <div>
-              <span class="badge badge-COMPLETED">PUBLIKOVÁNO · DOI PŘIDĚLENO</span>
+              <span class="badge badge-COMPLETED">PUBLIKOVÁNO V LOKÁLNÍM ZENODO · TESTOVACÍ DOI PŘIDĚLENO</span>
               <h2 style="margin:6px 0 4px;">🔖 {html.escape(str(hp.get('title','')))} (v{html.escape(str(hp.get('version','1.0')))})</h2>
               <div style="font-size:0.86rem;color:#1e293b;">
-                <b>DOI:</b> <code style="font-size:0.95rem;background:#dcfce7;color:#166534;">{html.escape(str(hp.get('doi','')))}</code> ·
-                <b>SHA-256:</b> <code>{html.escape(str(hp.get('rocrate_sha256',''))[:20])}…</code> ·
-                <b>Typ:</b> <code>{html.escape(str(hp.get('upload_type','dataset')))}</code>
+                <b>Testovací DOI:</b> <code style="font-size:0.95rem;background:#dcfce7;color:#166534;">{html.escape(str(hp.get('doi','')))}</code> ·
+                <b>Licence:</b> <code>{html.escape(str(hp.get('license_id','CC-BY-4.0')))}</code> ·
+                <b>SHA-256:</b> <code>{html.escape(str(hp.get('rocrate_sha256',''))[:20])}…</code>
               </div>
-              {f'<div style="font-size:0.8rem;color:#475569;margin-top:4px;">Zabalený obsah: {bundled_list}</div>' if bundled_list else ''}
+              {bundled_div}
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               {dl_btn}
@@ -934,19 +1034,12 @@ def render_publish_page(
         else f'<div style="font-size:0.84rem;color:#64748b;padding:8px;border:1px dashed #cbd5e1;border-radius:6px;">Ve složce <code>/workspace/{html.escape(pid)}/notebooks</code> na CT 315 zatím nejsou žádné <code>.ipynb</code> notebooky.</div>'
     )
 
-    ut_opts = "".join(
-        f'<option value="{html.escape(k)}">{html.escape(lbl)}</option>' for k, lbl in UPLOAD_TYPE_CHOICES
-    )
     default_layer = "GOLD" if gold_exists else "SILVER"
-    layer_opts = "".join(
-        f'<option value="{k}"{" selected" if k == default_layer else ""}>{lbl}</option>'
-        for k, lbl in [
-            ("GOLD", "🥇 GOLD – Finální ověřený dataset / výsledky (Conclusion)"),
-            ("SILVER", "🥈 SILVER – Zpracovaná / analyzovaná data (Results)"),
-            ("BRONZE", "🥉 BRONZE – Surová primární měření"),
-        ]
+    header_fields_html = render_project_header_fields_html(
+        hdr,
+        include_layer_select=True,
+        default_layer=default_layer,
     )
-    header_fields_html = render_project_header_fields_html(hdr)
 
     # --- Tabulka historie publikací ---
     hist_rows: List[str] = []
@@ -969,26 +1062,30 @@ def render_publish_page(
             f"<td style='white-space:nowrap;'><a class='btn small' href='/publish?project={p_pid}&amp;pub_id={pub_id}'>📋 Citace &amp; BibTeX</a> {dl_link}</td>"
             f"</tr>"
         )
-    hist_table = "".join(hist_rows) or "<tr><td colspan='6'>Zatím nebyly vytvořeny žádné DOI publikace.</td></tr>"
+    hist_table = "".join(hist_rows) or "<tr><td colspan='6'>Zatím nebyly vytvořeny žádné publikace v lokálním Zenodo Sandboxu.</td></tr>"
+
+    active_proj_chip = (
+        f'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
+        f'<span style="background:#e6fffa;border:1px solid #5eead4;color:#0f4c4a;padding:6px 12px;border-radius:999px;font-size:0.85rem;font-weight:700;">'
+        f'📁 Aktivní projekt: <code>{html.escape(pid)}</code> – {html.escape(ptitle)}'
+        f'</span>'
+        f'<a class="btn secondary small" href="/projects/{html.escape(pid)}">← Detail projektu</a>'
+        f'</div>'
+        if pid
+        else '<span class="badge badge-WARN">Nejprve zaregistrujte projekt v menu Projekty</span>'
+    )
 
     body = f"""
+    <script>window.__sctestRenderedProject = {json.dumps(pid)};</script>
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div>
-        <h1 style="margin-bottom:2px;">🔖 Automatizovaná publikace do Zenodo (DOI) &amp; RO-Crate 1.1 export</h1>
+        <h1 style="margin-bottom:2px;">🔖 Automatizovaná publikace do lokálního Zenodo (DOI) &amp; RO-Crate 1.1 export</h1>
         <div style="font-size:0.86rem;color:#475569;">
-          Elektronicky zabalí <b>datové sady z Kadi4Mat</b>, <b>celé vyhodnocené Jupyter notebooky (.ipynb + .html)</b>
-          i <b>zdrojový kód z GitHubu / Forgejo</b> se SHA-256 součty, publikuje DOI a vygeneruje hotový <b>BibTeX</b>.
+          Vychází z <b>aktivního projektu v pravém horním rohu</b>. Elektronicky zabalí datové sady z Kadi4Mat,
+          celé Jupyter notebooky (<code>.ipynb</code> + <code>.html</code>) i zdrojový kód z GitHubu / Forgejo se SHA-256 součty.
         </div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <label style="flex-direction:row;align-items:center;gap:6px;background:#fff;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;">
-          <span>📁 Projekt:</span>
-          <select onchange="if(this.value) window.location.href='/publish?project='+encodeURIComponent(this.value);">
-            {proj_opts}
-          </select>
-        </label>
-        {f'<a class="btn secondary" href="/projects/{html.escape(pid)}">← Detail projektu {html.escape(pid)}</a>' if pid else ''}
-      </div>
+      {active_proj_chip}
     </div>
 
     {result_banner}
@@ -998,25 +1095,17 @@ def render_publish_page(
         <input type="hidden" name="project_id" value="{html.escape(pid)}">
 
         <fieldset>
-          <legend><span class="step-num">1</span> Publikační a citační parametry (převzato z hlavičky projektu – k editaci)</legend>
-          <div class="grid" style="margin-bottom:10px;">
-            <label>Co publikujete / exportujete (Typ balíčku)
-              <select name="upload_type" id="pubUploadType" onchange="updateLiveCitationPreview();">{ut_opts}</select>
-            </label>
-            <label>Medailonová vrstva
-              <select name="layer">{layer_opts}</select>
-            </label>
-          </div>
+          <legend><span class="step-num">1</span> Publikační parametry &amp; FAIR licence (převzato z hlavičky projektu – k editaci)</legend>
           {header_fields_html}
           <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <label style="flex-direction:row;align-items:center;font-weight:500;">
               <input type="checkbox" name="save_project_header" value="1" checked>
-              💾 Uložit případné úpravy těchto parametrů zpět do hlavičky projektu <code>{html.escape(pid or '—')}</code>
+              💾 Uložit případné úpravy (včetně automaticky navýšené verze pro příští export) zpět do hlavičky projektu <code>{html.escape(pid or '—')}</code>
             </label>
           </div>
 
           <details style="margin-top:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;">
-            <summary style="cursor:pointer;font-weight:600;font-size:0.84rem;color:#0f4c4a;">👁️ Živý náhled generovaného BibTeX &amp; Data Availability Statement</summary>
+            <summary style="cursor:pointer;font-weight:600;font-size:0.84rem;color:#0f4c4a;">👁️ Živý náhled generovaného BibTeX &amp; Data / Code Availability Statement</summary>
             <pre id="liveBibPreview" style="background:#0f172a;color:#e2e8f0;padding:0.8rem;border-radius:6px;font-size:0.8rem;margin:8px 0 0;overflow-x:auto;"></pre>
           </details>
         </fieldset>
@@ -1053,8 +1142,8 @@ def render_publish_page(
 
           <div style="margin-bottom:12px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
             <label style="flex-direction:row;align-items:center;font-weight:700;font-size:0.86rem;color:#1e293b;margin-bottom:8px;">
-              <input type="checkbox" name="include_git_code" id="incGitCode" value="1" {"checked" if hdr["repo_url"] else ""} onchange="updateLiveCitationPreview();">
-              🐙 C) Automaticky stáhnout a zabalit zdrojový kód z GitHubu / Forgejo (<code>code/&lt;repo&gt;-&lt;sha&gt;.zip</code> + <code>GIT_PROVENANCE.json</code>)
+              <input type="checkbox" name="include_git_code" id="incGitCode" value="1" {"checked" if (hdr["upload_type"] in ("software", "combined") and hdr["repo_url"]) else ""} onchange="updateLiveCitationPreview();">
+              🐙 C) Automaticky stáhnout a zabalit celý repozitář z GitHubu / Forgejo (<code>code/&lt;repo&gt;-&lt;sha&gt;.zip</code> + <code>GIT_PROVENANCE.json</code>)
             </label>
             <div class="grid">
               <label>URL Git repozitáře (GitHub.com / Forgejo / GitLab)
@@ -1079,7 +1168,7 @@ def render_publish_page(
           <legend><span class="step-num">3</span> Elektronické zabalení (SHA-256 + RO-Crate 1.1 + CITATION.bib/.cff) a publikace</legend>
           <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
             <button type="submit" name="action" value="publish_zenodo" {'disabled' if not pid else ''}>
-              🚀 Zabalit RO-Crate + Publikovat do Zenodo (získat DOI &amp; BibTeX)
+              🚀 Zabalit RO-Crate + Publikovat do lokálního Zenodo (získat DOI &amp; BibTeX)
             </button>
             <button type="submit" name="action" value="export_only" class="secondary" {'disabled' if not pid else ''}>
               ⬇ Pouze elektronicky zabalit a stáhnout RO-Crate (.rocrate.zip)
@@ -1087,15 +1176,15 @@ def render_publish_page(
           </div>
           <div style="font-size:0.8rem;color:#115e59;margin-top:6px;">
             Oba režimy vytvoří kryptograficky ověřený <code>.rocrate.zip</code> se soubory <code>ro-crate-metadata.json</code>,
-            <code>CITATION.bib</code>, <code>CITATION.cff</code> a <code>AVAILABILITY_STATEMENT.txt</code>.
+            <code>CITATION.bib</code>, <code>CITATION.cff</code> a <code>AVAILABILITY_STATEMENT.txt</code> a automaticky posunou verzi pro další export.
           </div>
         </fieldset>
       </form>
     </div>
 
-    <h2 id="history">📜 Historie DOI publikací &amp; archiv RO-Crate balíčků</h2>
+    <h2 id="history">📜 Historie DOI publikací (Lokální Zenodo Sandbox) &amp; archiv RO-Crate balíčků</h2>
     <table>
-      <thead><tr><th>Projekt / Verze</th><th>Název &amp; Autoři</th><th>Přidělené DOI</th><th>Vrstva / Licence</th><th>Publikováno</th><th>Akce</th></tr></thead>
+      <thead><tr><th>Projekt / Verze</th><th>Název &amp; Autoři</th><th>Přidělené testovací DOI</th><th>Vrstva / FAIR licence</th><th>Publikováno</th><th>Akce</th></tr></thead>
       <tbody>{hist_table}</tbody>
     </table>
 
@@ -1105,6 +1194,25 @@ def render_publish_page(
         if (!layer || chk.getAttribute('data-rec-layer') === layer) chk.checked = state;
       }});
     }}
+    function onExportPresetChange(val) {{
+      const ut = (val || 'dataset|CC-BY-4.0').split('|')[0];
+      const gitChk = document.getElementById('incGitCode');
+      if (ut === 'workflow') {{
+        document.querySelectorAll('.nb-chk').forEach(c => c.checked = true);
+        if (gitChk) gitChk.checked = false;
+      }} else if (ut === 'software') {{
+        toggleLayerChecks('', false);
+        document.querySelectorAll('.nb-chk').forEach(c => c.checked = false);
+        if (gitChk) gitChk.checked = true;
+      }} else if (ut === 'combined') {{
+        toggleLayerChecks('gold', true);
+        document.querySelectorAll('.nb-chk').forEach(c => c.checked = true);
+        if (gitChk) gitChk.checked = true;
+      }} else if (ut === 'dataset') {{
+        if (gitChk) gitChk.checked = false;
+      }}
+      updateLiveCitationPreview();
+    }}
     function updateLiveCitationPreview() {{
       const pid = {json.dumps(pid or "project")};
       const title = (document.getElementById('pubTitle')?.value || pid).replace(/ – /g, ' -- ');
@@ -1113,9 +1221,9 @@ def render_publish_page(
       const year = document.getElementById('pubYear')?.value || '2026';
       const ver = document.getElementById('pubVersion')?.value || '1.0';
       const pub = document.getElementById('pubPublisher')?.value || 'Zenodo';
-      const lic = document.getElementById('pubLicense')?.value || 'CC-BY-4.0';
+      const preset = document.getElementById('pubExportPreset')?.value || 'dataset|CC-BY-4.0';
+      const [ut, lic] = preset.split('|');
       const key = document.getElementById('pubBibtexKey')?.value || ('author_' + year + '_' + pid);
-      const ut = document.getElementById('pubUploadType')?.value || 'dataset';
       const etype = (ut === 'software') ? 'software' : 'dataset';
       const doi = '10.5072/zenodo.k217.' + pid + '-v' + ver;
       const incGit = document.getElementById('incGitCode')?.checked;
@@ -1124,7 +1232,7 @@ def render_publish_page(
       let txt = '# --- Data Availability Statement (do článku) ---\\n';
       txt += '# The datasets generated and analyzed during this study are available in ' + pub + '\\n';
       txt += '# at https://doi.org/' + doi + ' (' + lic + ').\\n';
-      if (incGit && repo) {{
+      if ((incGit || ut === 'software' || ut === 'combined') && repo) {{
         txt += '# The analysis notebooks and source code (v' + ver + ') are available at ' + repo + '.\\n';
       }}
       txt += '\\n# --- BibTeX ---\\n';
@@ -1138,7 +1246,7 @@ def render_publish_page(
       const el = document.getElementById('liveBibPreview');
       if (el) el.textContent = txt;
     }}
-    ['pubTitle','pubAuthors','pubYear','pubVersion','pubPublisher','pubLicense','pubBibtexKey'].forEach(id => {{
+    ['pubTitle','pubAuthors','pubYear','pubVersion','pubPublisher','pubExportPreset','pubBibtexKey'].forEach(id => {{
       const el = document.getElementById(id);
       if (el) el.addEventListener('input', updateLiveCitationPreview);
       if (el) el.addEventListener('change', updateLiveCitationPreview);

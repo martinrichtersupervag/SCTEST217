@@ -208,7 +208,6 @@ def render_shell(
 
     rdm_links = ""
     testbed_links = ""
-    publish_links = ""
     proj_opts = ""
     if projects:
         for p in projects:
@@ -218,13 +217,11 @@ def render_shell(
             icon = "🚀" if is_tb else "📁"
             link_html = f'<a href="/projects/{pid}" data-proj-link="{pid}">{icon} {pid} – {pname}</a>'
             rdm_links += link_html
-            publish_links += f'<a href="/publish?project={pid}">🔖 {pid} – Publikovat / Export</a>'
             if is_tb:
                 testbed_links += link_html
             proj_opts += f'<option value="{pid}">{icon} {pid}</option>'
     else:
         rdm_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(zatím žádný projekt)</span>'
-        publish_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(zatím žádný projekt)</span>'
         proj_opts = '<option value="">(žádný projekt)</option>'
     if not testbed_links:
         testbed_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(žádný testbed projekt)</span>'
@@ -290,13 +287,10 @@ def render_shell(
       <div class="dd">
         <button type="button">Publikace ▾</button>
         <div class="dd-menu">
-          <a href="/publish">🚀 Publikovat do Zenodo &amp; Export RO-Crate</a>
-          <a href="/publish#history">📜 Historie DOI publikací &amp; BibTeX citace</a>
+          <a href="/publish" data-active-proj-href="/publish">🚀 Publikovat do lokálního Zenodo &amp; Export RO-Crate</a>
+          <a href="/publish#history" data-active-proj-href="/publish#history">📜 Historie DOI publikací &amp; BibTeX citace</a>
           <div class="dd-sep"></div>
-          <div class="dd-hdr">Publikovat konkrétní projekt</div>
-          {publish_links}
-          <div class="dd-sep"></div>
-          <a href="{zenodo_url}" target="_blank">↗ Zenodo Sandbox server (:8443)</a>
+          <a href="{zenodo_url}" target="_blank">↗ Lokální Zenodo Sandbox (:8443)</a>
         </div>
       </div>
 
@@ -316,7 +310,7 @@ def render_shell(
           <a href="{grafana_url}" target="_blank">📊 Grafana – Monitoring (HTTPS)</a>
           <a href="{kadi_url}" target="_blank">📦 Kadi4Mat – FAIR RDM (HTTPS)</a>
           <a href="{forgejo_url}" target="_blank">🦊 Forgejo – Lokální Git (HTTPS)</a>
-          <a href="{zenodo_url}" target="_blank">🔖 Zenodo Sandbox DOI (:8443 HTTPS)</a>
+          <a href="{zenodo_url}" target="_blank">🔖 Lokální Zenodo Sandbox DOI (:8443 HTTPS)</a>
           <div class="dd-sep"></div>
           <div class="dd-hdr">REST API (JSON)</div>
           <a href="/api/v1/runs" target="_blank">{{}} API: Běhy</a>
@@ -367,10 +361,24 @@ def render_shell(
       localStorage.setItem('sctest_active_project', pid);
       document.cookie = 'sctest_project=' + encodeURIComponent(pid) + '; path=/; max-age=31536000';
       highlightActiveProject(pid);
+      updateActiveProjectMenuLinks(pid);
       if (navigate && pid) {{
-        window.location.href = '/projects/' + encodeURIComponent(pid);
+        if (window.location.pathname === '/publish') {{
+          window.location.href = '/publish?project=' + encodeURIComponent(pid);
+        }} else if (window.location.pathname === '/runs') {{
+          window.location.href = '/runs?project=' + encodeURIComponent(pid);
+        }} else {{
+          window.location.href = '/projects/' + encodeURIComponent(pid);
+        }}
       }}
     }} catch (e) {{}}
+  }}
+  function updateActiveProjectMenuLinks(pid) {{
+    document.querySelectorAll('a[data-active-proj-href]').forEach(a => {{
+      const base = a.getAttribute('data-active-proj-href') || '/publish';
+      const parts = base.split('#');
+      a.href = pid ? (parts[0] + '?project=' + encodeURIComponent(pid) + (parts[1] ? '#' + parts[1] : '')) : base;
+    }});
   }}
   function highlightActiveProject(pid) {{
     document.querySelectorAll('[data-proj-link]').forEach(a => {{
@@ -392,14 +400,22 @@ def render_shell(
       const sel = document.getElementById('globalProjectSelect');
       if (!sel) return;
       const m = window.location.pathname.match(/^\\/projects\\/([^/]+)/);
-      let pid = (m && m[1] !== 'new') ? decodeURIComponent(m[1]) : localStorage.getItem('sctest_active_project');
+      const qProj = new URLSearchParams(window.location.search).get('project');
+      let pid = (m && m[1] !== 'new') ? decodeURIComponent(m[1]) : (qProj || localStorage.getItem('sctest_active_project'));
       if (pid && Array.from(sel.options).some(o => o.value === pid)) {{
         sel.value = pid;
         localStorage.setItem('sctest_active_project', pid);
       }} else {{
         pid = sel.value;
       }}
+      if (pid) {{
+        document.cookie = 'sctest_project=' + encodeURIComponent(pid) + '; path=/; max-age=31536000';
+      }}
       highlightActiveProject(pid);
+      updateActiveProjectMenuLinks(pid);
+      if (window.location.pathname === '/publish' && !qProj && pid && window.__sctestRenderedProject && window.__sctestRenderedProject !== pid) {{
+        window.location.replace('/publish?project=' + encodeURIComponent(pid) + window.location.hash);
+      }}
     }} catch (e) {{}}
   }})();
   (function initOperator() {{

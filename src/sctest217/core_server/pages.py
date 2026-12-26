@@ -139,7 +139,7 @@ def render_dashboard_page(
             f'</div>'
             f'<div style="display:flex;gap:8px;flex-wrap:wrap;">'
             f'<a class="btn small" href="/projects/{html.escape(pid)}">📊 Detail projektu</a>'
-            f'<a class="btn small" style="background:#4f46e5;" href="/publish?project={html.escape(pid)}">🔖 Publikovat / DOI</a>'
+            f'<a class="btn small" style="background:#4f46e5;" href="/publish?project={html.escape(pid)}">🔖 Publikovat (Lokální Zenodo)</a>'
             f'{run_btn}'
             f'{j_btn}'
             f'</div></div>'
@@ -173,7 +173,7 @@ def render_dashboard_page(
 
     <h2>Sdílené jádro SCTEST217</h2>
     <div class="grid" style="margin-bottom:1rem;">
-      <div class="card" style="margin:0;"><b>CT 311 · Kadi4Mat &amp; Zenodo</b><br><small><code>192.168.0.240</code></small><br><a class="btn small secondary" style="margin-top:8px;" href="{html.escape(kadi_host)}" target="_blank">Kadi4Mat (:80)</a> <a class="btn small secondary" style="margin-top:8px;" href="{html.escape(zenodo_url)}" target="_blank">Zenodo (:8095)</a></div>
+      <div class="card" style="margin:0;"><b>CT 311 · Kadi4Mat &amp; Lokální Zenodo</b><br><small><code>192.168.0.240</code></small><br><a class="btn small secondary" style="margin-top:8px;" href="{html.escape(kadi_host)}" target="_blank">Kadi4Mat (:80)</a> <a class="btn small secondary" style="margin-top:8px;" href="{html.escape(zenodo_url)}" target="_blank">Lokální Zenodo (:8095)</a></div>
       <div class="card" style="margin:0;"><b>CT 312 · Core &amp; Orchestrátor</b><br><small><code>192.168.0.241:8501</code></small><br><a class="btn small" style="margin-top:8px;" href="/runs">🚀 Spustit test</a> <a class="btn small secondary" style="margin-top:8px;" href="/compare">⚖️ Porovnat</a></div>
       <div class="card" style="margin:0;"><b>CT 313 · Prometheus &amp; Grafana</b><br><small><code>192.168.0.242</code></small><br><a class="btn small grafana" style="margin-top:8px;" href="http://192.168.0.242:3000/d/sctest217_runs/sctest217-digital-shadow-runs" target="_blank">Grafana (:3000)</a> <a class="btn small secondary" style="margin-top:8px;" href="http://192.168.0.242:9090" target="_blank">Prometheus</a></div>
       <div class="card" style="margin:0;"><b>CT 314 · Forgejo Git</b><br><small><code>192.168.0.243:3000</code></small><br><a class="btn small secondary" style="margin-top:8px;" href="http://192.168.0.243:3000" target="_blank">Otevřít Forgejo</a></div>
@@ -186,8 +186,8 @@ def render_dashboard_page(
     {proj_grid}
 
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:1.1rem 0 0.6rem;">
-      <h2 style="margin:0;">Poslední testovací publikace (Zenodo Sandbox DOI)</h2>
-      <a class="btn small" href="/publish">🔖 Nová publikace / RO-Crate export →</a>
+      <h2 style="margin:0;">Poslední testovací publikace (Lokální Zenodo Sandbox DOI)</h2>
+      <a class="btn small" href="/publish">🔖 Publikovat do lokálního Zenodo / Export →</a>
     </div>
     <table>
       <thead><tr><th>Projekt</th><th>Název</th><th>DOI</th><th>Vrstva</th><th>Datum</th><th>Citace</th></tr></thead>
@@ -346,7 +346,7 @@ def render_project_detail_page(
     )
     action_buttons = (
         f'<a class="btn" href="/projects/{html.escape(pid)}/upload">📤 Nahrát externí data</a>'
-        f'<a class="btn" style="background:#4f46e5;" href="/publish?project={html.escape(pid)}">🔖 Publikovat &amp; Export (DOI / RO-Crate)</a>'
+        f'<a class="btn" style="background:#4f46e5;" href="/publish?project={html.escape(pid)}">🔖 Publikovat &amp; Export (Lokální Zenodo / RO-Crate)</a>'
         + (f'<a class="btn grafana" href="/runs?project={html.escape(pid)}">🚀 Spustit nový test</a>' if is_testbed else "")
         + (
             f'<a class="btn secondary" href="/projects/{html.escape(pid)}?export=csv&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export CSV</a>'

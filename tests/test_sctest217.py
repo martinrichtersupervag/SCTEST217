@@ -149,6 +149,9 @@ def test_web_ui_publish_header_git_bundle_and_zenodo_doi(tmp_path: Path) -> None
     base = f"http://127.0.0.1:{c_port}"
 
     try:
+        # Založ nejdříve jiný projekt (5gtestbed), abychom ověřili výběr aktivního projektu přes cookie sctest_project
+        reg.upsert_project(project_id="5gtestbed", title="5G DDS Testbed", profile="ansible_testbed")
+
         # 2. Registrace projektu s vyplněnou publikační hlavičkou přes /ui/projects/new
         r_new = requests.post(
             f"{base}/ui/projects/new",
@@ -158,13 +161,14 @@ def test_web_ui_publish_header_git_bundle_and_zenodo_doi(tmp_path: Path) -> None
                 "profile": "external_rdm",
                 "repo_url": str(repo_dir),
                 "repo_ref": "main",
+                "export_preset": "dataset|CC-BY-4.0",
                 "pub_authors": "Richter, Martin",
                 "pub_affiliation": "UNOB – K217",
                 "pub_title": "Icaros48 – Optical Fiber Temperature Response Dataset",
                 "pub_version": "1.0",
+                "version_bump": "0.1",
                 "pub_year": "2026",
                 "pub_publisher": "Zenodo",
-                "pub_license": "CC-BY-4.0",
                 "pub_bibtex_key": "richter_2026_icaros48",
                 "pub_keywords": "SCTEST217, K217, icaros48, FAIR",
             },
@@ -176,29 +180,38 @@ def test_web_ui_publish_header_git_bundle_and_zenodo_doi(tmp_path: Path) -> None
         assert proj is not None
         assert proj["metadata"]["authors"] == "Richter, Martin"
         assert proj["metadata"]["bibtex_key"] == "richter_2026_icaros48"
+        assert proj["metadata"]["license_id"] == "CC-BY-4.0"
 
-        # 3. Kontrola menu 'Publikace ▾' a předvyplněných parametrů na /publish
-        r_page = requests.get(f"{base}/publish?project=icaros48", timeout=10)
+        # 3. Kontrola /publish bez ?project=, pouze s cookie sctest_project=icaros48 (z horního menu) + označení 'lokální Zenodo'
+        reg.upsert_project(project_id="zzz_newer", title="Newer Project")  # byl by první podle created_at DESC!
+        r_page = requests.get(
+            f"{base}/publish",
+            cookies={"sctest_project": "icaros48"},
+            timeout=10,
+        )
         assert r_page.status_code == 200
         assert "Publikace ▾" in r_page.text
+        assert "Lokální Zenodo Sandbox" in r_page.text
+        assert "Publikovat do lokálního Zenodo" in r_page.text
         assert "Icaros48 – Optical Fiber Temperature Response Dataset" in r_page.text
         assert "richter_2026_icaros48" in r_page.text
 
-        # 4. Elektronický export RO-Crate balíčku (kód z Git repozitáře + CITATION.bib/.cff) bez Zenodo
+        # 4. Elektronický export RO-Crate balíčku se spojeným presetem 'combined|CC-BY-4.0 + MIT' a auto-inkrementem verze 1.0 -> 1.1
         r_exp = requests.post(
             f"{base}/ui/publish",
             data={
                 "project_id": "icaros48",
                 "action": "export_only",
-                "upload_type": "combined",
+                "export_preset": "combined|CC-BY-4.0 + MIT",
                 "layer": "GOLD",
                 "pub_authors": "Richter, Martin",
                 "pub_affiliation": "UNOB – K217",
                 "pub_title": "Icaros48 – Optical Fiber Temperature Response Dataset",
                 "pub_version": "1.0",
+                "version_bump": "0.1",
+                "save_project_header": "1",
                 "pub_year": "2026",
                 "pub_publisher": "Zenodo",
-                "pub_license": "CC-BY-4.0",
                 "pub_bibtex_key": "richter_2026_icaros48",
                 "include_git_code": "1",
                 "git_repo_url": str(repo_dir),
@@ -208,6 +221,10 @@ def test_web_ui_publish_header_git_bundle_and_zenodo_doi(tmp_path: Path) -> None
         )
         assert r_exp.status_code == 200
         assert r_exp.headers["Content-Type"] == "application/zip"
+        # Po exportu v1.0 se verze v hlavičce projektu sama navýšila o +0.1 na 1.1!
+        assert reg.get_project("icaros48")["metadata"]["version"] == "1.1"
+        assert reg.get_project("icaros48")["metadata"]["license_id"] == "CC-BY-4.0 + MIT"
+
         exp_zip = tmp_path / "exported.rocrate.zip"
         exp_zip.write_bytes(r_exp.content)
         ver = verify_rocrate_zip(exp_zip)
@@ -220,21 +237,21 @@ def test_web_ui_publish_header_git_bundle_and_zenodo_doi(tmp_path: Path) -> None
             assert "code/GIT_PROVENANCE.json" in names
             assert any(n.startswith("code/icaros48_repo-") and n.endswith(".zip") for n in names)
 
-        # 5. Publikace do Zenodo Sandboxu (DOI + BibTeX + stažení archivovaného RO-Crate)
+        # 5. Publikace do lokálního Zenodo Sandboxu (použije navýšenou verzi 1.1 a s krokem '1' posune příští verzi na 2.0)
         r_pub = requests.post(
             f"{base}/ui/publish",
             data={
                 "project_id": "icaros48",
                 "action": "publish_zenodo",
-                "upload_type": "dataset",
+                "export_preset": "dataset|CC-BY-4.0",
                 "layer": "GOLD",
                 "pub_authors": "Richter, Martin",
                 "pub_affiliation": "UNOB – K217",
                 "pub_title": "Icaros48 – Optical Fiber Temperature Response Dataset",
                 "pub_version": "1.1",
+                "version_bump": "1",
                 "pub_year": "2026",
                 "pub_publisher": "Zenodo",
-                "pub_license": "CC-BY-4.0",
                 "pub_bibtex_key": "richter_2026_icaros48",
                 "save_project_header": "1",
                 "include_git_code": "1",
@@ -251,7 +268,7 @@ def test_web_ui_publish_header_git_bundle_and_zenodo_doi(tmp_path: Path) -> None
         pubs = reg.list_publications("icaros48")
         assert len(pubs) == 1
         assert pubs[0]["version"] == "1.1"
-        assert reg.get_project("icaros48")["metadata"]["version"] == "1.1"
+        assert reg.get_project("icaros48")["metadata"]["version"] == "2.0"
 
         r_dl = requests.get(f"{base}/publish/download/{pubs[0]['id']}", timeout=10)
         assert r_dl.status_code == 200

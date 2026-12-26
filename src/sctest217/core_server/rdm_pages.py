@@ -155,10 +155,10 @@ def render_new_project_page(
         </script>
 
         <fieldset style="border-color:#a5b4fc;background:#fafafe;">
-          <legend>3. Hlavička projektu pro publikace &amp; citace (Zenodo DOI, RO-Crate, BibTeX)</legend>
+          <legend>3. Hlavička projektu pro publikace &amp; citace (Lokální Zenodo DOI, RO-Crate, BibTeX)</legend>
           <div style="font-size:0.82rem;color:#475569;margin-bottom:8px;">
-            Vyplňte jednou při založení projektu – hodnoty se automaticky převezmou do průvodce publikací
-            (<code>Publikace → Publikovat do Zenodo</code>), kde je před vydáním DOI jen zkontrolujete.
+            Vyplňte jednou při založení projektu – hodnoty (včetně typu exportu a spojené FAIR licence) se automaticky převezmou do průvodce
+            (<code>Publikace → Publikovat do lokálního Zenodo</code>), kde je před vydáním jen zkontrolujete.
           </div>
           {header_fields_html}
         </fieldset>
