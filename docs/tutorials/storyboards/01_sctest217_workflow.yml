@@ -1,4 +1,4 @@
-# Scénář pro Video 1 (v2): Celkové workflow SCTEST217 (bez bílých obrazovek, s rámečky a pomalým scrollováním)
+# Scénář pro Video 1 (v3): Celkové workflow SCTEST217 – od měření po publikaci a citaci
 
 module_id: "01-sctest217-workflow"
 output_video: "docs/tutorials/videos/01_sctest217_workflow.mp4"
@@ -11,64 +11,66 @@ kadi_login_url: "http://192.168.0.240/login"
 
 scenes:
   - id: "01_dashboard"
-    title: "1. SCTEST217 Core – Přehled testbedu K217"
+    title: "1. SCTEST217 Core – Přehled vědeckého a důkazního řetězce"
     url: "{{ core_url }}/"
     narration: >
       Vítejte v univerzálním vědeckém testbedu SCTEST217 katedry K217.
-      Horní menu propojuje oba režimy práce: externí laboratorní měření jako Icaros 48
-      i automatizovaný testbed 5Gtestbed, včetně Kadi4Mat, sdíleného JupyterLabu a Zenodo Sandboxu.
+      Tento kurz vás nenaučí jen, kam v programu kliknout. Ukáže vám, jak celý řetězec
+      od surového měření přes Kadi4Mat a JupyterLab až po Zenodo DOI a GitHub
+      vytváří neprůstřelný důkaz pro váš vědecký článek.
     actions:
       - wait: 1.2
       - highlight:
           selector: ".topbar"
-          label: "Horní menu: Testy, Infrastruktura, Služby, Správa"
-        hold: 4.0
+          label: "Dvourežimový portál: externí měření i automatizované testbedy"
+        hold: 4.5
       - scroll_by: 360
         duration_s: 2.2
-        label: "Posouváme na seznam projektů"
+        label: "Posouváme na přehled projektů"
       - highlight:
           selector: ".kpi-grid"
-          label: "Přehled běhů, projektů a operátorů"
+          label: "Všechny běhy, projekty, dataset DOI a repozitáře na jednom místě"
         hold: 4.5
 
   - id: "02_kadi_bronze"
-    title: "2. Vrstva 01 Bronze – neměnná surová data v Kadi4Mat"
+    title: "2. Medailonová architektura v Kadi4Mat: Bronze → Silver → Gold"
     url: "{{ kadi_url }}/collections"
     kadi_collection_id: "proj-icaros48"
     narration: >
-      Veškerá data jsou uložena v Kadi4Mat ve strukturovaných kolekcích projektu.
-      Vrstva Bronze uchovává původní neměnná měření z přístrojů spolu s fyzikálními metadaty a jednotkami.
+      Srdcem systému je Kadi4Mat se třemi medailonovými vrstvami.
+      Vrstva Bronze uchovává neměnná surová data jako důkaz měření, Silver drží vyčištěné a analyzované řady
+      pro kapitoly Results a Discussion a Gold nese finální ověřené výsledky pro závěr článku.
     actions:
       - wait: 1.2
       - highlight:
           selector: ".card, .list-group"
-          label: "Kolekce projektu proj-icaros48 (Bronze / Silver / Gold)"
-        hold: 5.0
+          label: "proj-icaros48: 01-bronze • 02-silver • 03-gold"
+        hold: 5.5
 
   - id: "03_jupyter_silver"
-    title: "3. Sdílený JupyterLab (CT 315) – analýza a uložení do 02 Silver"
+    title: "3. Sdílený JupyterLab (CT 315) – reprodukovatelná analýza"
     url: "{{ jupyter_url }}/lab/tree/icaros48/notebooks?token=sctest217"
     narration: >
-      Každý vědecký projekt má vlastní pracovní složku ve sdíleném JupyterLabu na CT 315.
-      Zdrojové notebooky jsou verzovány ve Forgejo Gitu a výsledky se ukládají zpět do Kadi4Mat
-      včetně vyhodnoceného notebooku, HTML reportu a automatické vazby na surová data.
+      Ve sdíleném JupyterLabu na CT 315 načítáme data přímo z Kadi4Mat, provádíme matematickou analýzu
+      a ukládáme výsledek zpět i s vyhodnoceným notebookem, HTML reportem a přesným Git commitem.
+      Kdokoliv tak může každý graf a číslo z článku kdykoli znovu přepočítat.
     actions:
       - wait: 2.5
       - highlight:
           selector: ".jp-DirListing, .jp-SidePanel"
-          label: "Soubory a notebooky projektu Icaros 48"
+          label: "Sdílený JupyterLab (/workspace/icaros48) + Git provenience"
         hold: 5.5
 
   - id: "04_zenodo_doi"
-    title: "4. Testovací zveřejnění a přidělení DOI (Zenodo Sandbox)"
+    title: "4. Publikace dat (Zenodo DOI) a kódu (GitHub.com) pro citaci v článku"
     url: "{{ kadi_url }}:8095/"
     narration: >
-      Hotový datový balíček zabalíme do standardu RO-Crate se SHA-256 kontrolními součty
-      a odešleme do lokálního Zenodo Sandboxu. Ten ověří metadata a přidělí testovací DOI,
-      které se automaticky propíše i na hlavní přehled SCTEST217.
+      Na konci celého procesu zabalíme ověřený balíček RO-Crate se SHA-256 součty
+      a zveřejníme jej v Zenodo Sandboxu, kde získá trvalé DOI. Spolu s odkazem na konkrétní commit
+      či release na GitHub.com tak získáte přesné citace dat i kódu do vědeckého článku.
     actions:
       - wait: 1.2
       - highlight:
           selector: "table"
-          label: "Přidělené testovací DOI + RO-Crate archiv"
+          label: "Testovací DOI v Zenodo Sandboxu + RO-Crate archiv"
         hold: 5.5

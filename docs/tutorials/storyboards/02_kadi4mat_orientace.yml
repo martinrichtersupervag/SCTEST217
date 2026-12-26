@@ -1,106 +1,82 @@
-# Scénář pro Video 2 (v2): Pohyb v Kadi4Mat (bez bílých obrazovek, s rámečky a pomalým scrollováním)
+# Scénář pro Video 2 (v3): Medailonová architektura v Kadi4Mat (01-bronze, 02-silver, 03-gold) a její smysl
 
 module_id: "02-kadi4mat-orientace"
 output_video: "docs/tutorials/videos/02_kadi4mat_orientace.mp4"
 voice: "cs-CZ-AntoninNeural"
 resolution: "1920x1080"
+core_url: "http://192.168.0.241:8501"
+kadi_url: "http://192.168.0.240"
+jupyter_url: "http://192.168.0.244:8888"
 kadi_login_url: "http://192.168.0.240/login"
 
 scenes:
   - id: "01_kadi_home"
-    title: "1. Kadi4Mat – Úvodní obrazovka a orientace v horním menu"
-    url: "http://192.168.0.240/"
+    title: "1. Proč používáme 3 medailonové vrstvy místo jedné složky s daty?"
+    url: "{{ kadi_url }}/"
     narration: >
-      Vítejte ve druhé lekci výukového portálu SCTEST217, zaměřené na pohyb v systému Kadi4Mat.
-      Horní lišta rozděluje celý systém na čtyři hlavní části: Records pro jednotlivá měření a výsledky,
-      Collections pro hierarchii projektů, Templates pro FAIR šablony metadat a Groups pro sdílení v rámci katedry K217.
+      Ve druhé lekci si vysvětlíme smysl třívrstvé medailonové architektury v Kadi4Mat.
+      Když mícháte surové logy, rozpracované tabulky a finální grafy v jedné složce,
+      ztrácíte jistotu, z čeho konkrétní výsledek vznikl. Medailonový model odděluje
+      surový důkaz, zpracování a publikační výstup do tří jasně řízených vrstev.
     actions:
       - wait: 1.5
       - highlight:
           selector: "nav.navbar"
-          label: "Hlavní menu: Records • Collections • Templates • Groups"
-        hold: 5.5
+          label: "Records • Collections • Templates • Groups"
+        hold: 5.0
 
   - id: "02_kadi_collections"
-    title: "2. Strom kolekcí – Medailonová architektura (Bronze / Silver / Gold)"
-    url: "http://192.168.0.240/collections"
+    title: "2. 01 Bronze, 02 Silver a 03 Gold v hierarchii projektu"
+    url: "{{ kadi_url }}/collections"
+    kadi_collection_id: "proj-icaros48"
     narration: >
-      V záložce Collections najdeme přehlednou hierarchii projektů.
-      Pod kořenovou kolekcí sctest217-root má každý projekt, například Icaros 48,
-      tři oddělené vrstvy: 01 Bronze pro surová neměnná data, 02 Silver pro vyčištěné a analyzované řady
-      a 03 Gold pro finální datasety, modely a publikace.
+      Pod kolekcí projektu má každý výzkum stejné tři podkolekce.
+      Vrstva 01 Bronze uchovává surová, neměnná data z přístroje spolu se SHA-256 kontrolními součty.
+      Vrstva 02 Silver obsahuje vyčištěné, přepočítané a analyzované datové řady.
+      A vrstva 03 Gold nese finální, ověřené datasety, modely a tabulky připravené pro publikaci.
     actions:
       - wait: 1.5
       - highlight:
           selector: ".card, .list-group"
-          label: "Hierarchie kolekcí projektu Icaros 48"
-        hold: 4.0
-      - scroll_by: 320
+          label: "01-bronze (surová) → 02-silver (zpracovaná) → 03-gold (finální)"
+        hold: 5.5
+      - scroll_by: 300
         duration_s: 2.2
-        label: "Posouváme níže na další kolekce"
+        label: "Posouváme na podkolekce vrstev"
 
-  - id: "03_kadi_records"
-    title: "3. Přehled záznamů (Records) a filtrování podle tagů"
-    url: "http://192.168.0.240/records"
+  - id: "03_kadi_bronze_semantics"
+    title: "3. Sémantická metadata (Extras), jednotky a neměnnost záznamů"
+    url: "{{ kadi_url }}/records"
+    kadi_record_id: "icaros48-raw-1c"
     narration: >
-      V záložce Records vidíme konkrétní záznamy měření i jejich zpracovaných verzí.
-      Pomocí vyhledávacího pole a štítků, jako jsou bronze, silver nebo project:icaros48,
-      lze během vteřiny vyfiltrovat přesně ta měření, se kterými chceme pracovat.
-    actions:
-      - wait: 1.2
-      - highlight:
-          selector: "input[type='search'], input[name='query'], .input-group"
-          label: "Vyhledávání a filtrování podle tagů"
-        hold: 4.5
-      - scroll_by: 280
-        duration_s: 2.2
-        label: "Posouváme na seznam záznamů"
-
-  - id: "04_kadi_record_detail"
-    title: "4. Detail záznamu – soubory, typovaná metadata Extras a jednotky"
-    url: "http://192.168.0.240/records/1"
-    narration: >
-      Po otevření konkrétního záznamu najdeme přiložené datové soubory v sekci Files
-      a strukturovaná metadata v sekci Extras včetně fyzikálních jednotek a sémantických IRI odkazů.
-      Každá úprava navíc vytváří novou revizi, takže historie experimentu zůstává plně dohledatelná.
+      Záznam v Kadi4Mat není jen příloha souboru. V sekci Extras nese typovaná metadata,
+      fyzikální jednotky a sémantické odkazy na ontologie.
+      Každá změna navíc vytvoří novou revizi, takže původní experimentální fakt zůstane
+      dlouhodobě čitelný nejen pro vás, ale i pro recenzenty a kolegy za několik let.
     actions:
       - wait: 1.2
       - highlight:
           selector: ".nav-tabs, .card-header"
-          label: "Záložky záznamu: Overview • Files • Links • Revisions"
+          label: "Files • Links • Revisions"
         hold: 3.5
-      - scroll_by: 360
+      - scroll_by: 340
         duration_s: 2.2
-        label: "Posouváme na strukturovaná metadata Extras"
+        label: "Posouváme na typovaná metadata Extras"
       - highlight:
           selector: ".list-group, .card-body"
-          label: "Typovaná metadata s jednotkami (°C, Hz)"
+          label: "Fyzikální jednotky (°C, Hz) a FAIR ontologie"
         hold: 4.5
 
-  - id: "05_kadi_templates"
-    title: "5. FAIR šablony metadat (Templates) pro jednotná měření"
-    url: "http://192.168.0.240/templates"
+  - id: "04_kadi_templates"
+    title: "4. Šablony metadat (Templates) drží kvalitu napříč celým projektem"
+    url: "{{ kadi_url }}/templates"
     narration: >
-      V sekci Templates jsou připraveny předdefinované FAIR šablony pro vrstvy Bronze, Silver i Gold.
-      Při zakládání nového záznamu stačí šablonu vybrat a všechna povinná pole včetně jednotek a ontologií
-      se předvyplní automaticky.
+      Jednotný význam vrstev zaručují šablony v sekci Templates.
+      Definují povinná pole pro Bronze, Silver i Gold, takže všechna měření v projektu
+      mají stejnou strukturu a dají se automaticky filtrovat, kontrolovat i zpracovávat v JupyterLabu.
     actions:
       - wait: 1.2
       - highlight:
           selector: ".card, .list-group"
-          label: "Šablony SCTEST217 (Bronze, Silver, Gold)"
-        hold: 5.5
-
-  - id: "06_kadi_groups_export"
-    title: "6. Sdílení v týmu (Groups) a export záznamů"
-    url: "http://192.168.0.240/groups"
-    narration: >
-      Pro spolupráci v rámci katedry K217 slouží sekce Groups a oprávnění u každé kolekce.
-      Libovolný záznam nebo celou kolekci lze kdykoli exportovat do formátu RO-Crate, JSON nebo PDF,
-      nebo publikovat nanečisto do našeho lokálního Zenodo Sandboxu.
-    actions:
-      - wait: 1.2
-      - highlight:
-          selector: ".card, main"
-          label: "Týmové skupiny a oprávnění K217"
+          label: "Šablony SCTEST217 pro vrstvy Bronze, Silver a Gold"
         hold: 5.5

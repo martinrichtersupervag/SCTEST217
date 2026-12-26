@@ -1,139 +1,100 @@
-# Scénář pro Video 3 (v2): Kadi4Mat – Návrh workflow, šablony a dědění dat (Data Lineage)
-# S automatickým ořezem bílých obrazovek, červeným orámováním s popisky a pomalým vizualizovaným scrollováním.
+# Scénář pro Video 3 (v3): Bronze a Silver jako důkaz měření (podklad pro Results a Discussion)
 
 module_id: "03-kadi4mat-workflow-lineage"
 output_video: "docs/tutorials/videos/03_kadi4mat_workflow_lineage.mp4"
 voice: "cs-CZ-AntoninNeural"
 resolution: "1920x1080"
+core_url: "http://192.168.0.241:8501"
+kadi_url: "http://192.168.0.240"
+jupyter_url: "http://192.168.0.244:8888"
 kadi_login_url: "http://192.168.0.240/login"
 
 scenes:
-  - id: "01_template_bronze"
-    title: "1. Šablona metadat: sctest217-tpl-bronze-raw (konkrétní pole a jednotky)"
-    url: "http://192.168.0.240/templates/1"
+  - id: "01_bronze_evidence"
+    title: "1. Vrstva 01 Bronze jako neprůstřelný důkaz původního měření"
+    url: "{{ kadi_url }}/records"
+    kadi_record_id: "icaros48-raw-1c"
     narration: >
-      Ve třetí lekci si na konkrétním příkladu měření Icaros 48 ukážeme, jak navrhnout workflow
-      a správné dědění dat v Kadi4Mat. Začínáme u šablony sctest217-tpl-bronze-raw.
-      Ta dopředu definuje povinná pole jako project_id, sensor_model, sampling_rate_hz v hercích,
-      temperature_c ve stupních Celsia a příznak is_valid. Díky tomu mají všechna měření stejnou strukturu.
+      Ve třetí lekci si ukážeme, proč jsou vrstvy Bronze a Silver klíčové pro kapitoly
+      Results a Discussion ve vědeckém článku. Surový záznam v Bronze je neměnný důkaz toho,
+      co přístroj skutečně naměřil. Do tohoto souboru už nikdy zpětně nezasahujeme.
     actions:
       - wait: 1.5
       - highlight:
-          selector: ".card-header, h1, h2"
-          label: "Šablona Bronze: sctest217-tpl-bronze-raw"
+          selector: ".card-header, h1, .h4"
+          label: "Bronze = neměnný důkaz měření (icaros48-raw-1c)"
         hold: 3.5
       - scroll_by: 340
         duration_s: 2.2
-        label: "Posouváme na pole šablony"
-      - highlight:
-          selector: ".card-body table, .list-group, .card-body"
-          label: "Povinná pole, jednotky (Hz, °C) a IRI"
-        hold: 5.0
-
-  - id: "02_bronze_1c"
-    title: "2. Krok Bronze: konkrétní surové měření 1 °C (icaros48-raw-1c)"
-    url: "http://192.168.0.240/records/1"
-    narration: >
-      Tady vidíme konkrétní záznam icaros48-raw-1c ve vrstvě Bronze. Obsahuje původní neměnný log
-      z měřiče Ophir Vega při jednom stupni Celsia a vyplněná metadata z naší šablony:
-      teplota 1 stupeň Celsia, vzorkování 15 herců a is_valid nastaveno na true.
-      Do tohoto surového záznamu už nikdy nezasahujeme.
-    actions:
-      - wait: 1.5
-      - highlight:
-          selector: ".card-header, h1, .h4"
-          label: "Neměnný Bronze záznam: icaros48-raw-1c"
-        hold: 3.5
-      - scroll_by: 360
-        duration_s: 2.2
-        label: "Posouváme na metadata Extras"
+        label: "Posouváme na ověřitelná metadata měření"
       - highlight:
           selector: ".list-group, .card-body"
-          label: "Teplota 1 °C, vzorkování 15 Hz, is_valid = true"
+          label: "1 °C • 15 Hz • is_valid = true"
         hold: 5.0
 
-  - id: "03_silver_1c"
-    title: "3. Krok Silver: opravená časová osa 15 Hz (icaros48-silver-1c)"
-    url: "http://192.168.0.240/records/2"
+  - id: "02_silver_results"
+    title: "2. Vrstva 02 Silver – podklad pro čísla, tabulky a grafy v Results"
+    url: "{{ kadi_url }}/records"
+    kadi_record_id: "icaros48-silver-1c"
     narration: >
-      Po spuštění skriptu CorrectTimeStampOphirVega vznikne nový záznam ve vrstvě Silver:
-      icaros48-silver-1c. V metadatech Extras přesně vidíme použitou metodu opravy časové osy
-      a v přiloženém souboru je už čistá časová řada na 15 hercích.
+      Teprve po zdokumentovaném vyčištění a přepočtu vznikne nový záznam ve vrstvě Silver.
+      Tady přesně vidíme použitou metodu, parametry zpracování i výsledné časové řady.
+      Právě Silver data jsou přímým podkladem pro grafy, statistiky a tvrzení v kapitole Results.
     actions:
       - wait: 1.5
       - highlight:
           selector: ".card-header, h1, .h4"
-          label: "Odvozený Silver záznam: icaros48-silver-1c"
-        hold: 3.0
+          label: "Silver = zpracovaná řada pro kapitolu Results"
+        hold: 3.5
       - scroll_by: 340
         duration_s: 2.2
         label: "Posouváme na metodu zpracování"
       - highlight:
           selector: ".list-group, .card-body"
           label: "Metoda: CorrectTimeStampOphirVega (15 Hz)"
-        hold: 4.5
+        hold: 5.0
 
-  - id: "04_silver_links"
-    title: "4. Dědění dat (Data Lineage): vazba is_derived_from (Silver → Bronze)"
-    url: "http://192.168.0.240/records/2?tab=links"
+  - id: "03_silver_lineage"
+    title: "3. Datová linie (is_derived_from) pro obhajobu před recenzenty"
+    url: "{{ kadi_url }}/records"
+    kadi_record_id: "icaros48-silver-1c"
+    kadi_tab: "links"
     narration: >
-      Klíčovým prvkem FAIR workflow je záložka Links. Tady vidíme konkrétní směrovanou vazbu:
-      náš Silver záznam icaros48-silver-1c je navázán vztahem is_derived_from na původní Bronze záznam
-      icaros48-raw-1c, a naopak do něj směřuje vazba z finálního Gold modelu.
-      Kdokoliv tak zpětně dohledá celý řetězec výpočtu od surového souboru až po výsledek.
+      V záložce Links je uložen směrovaný vztah is_derived_from, který propojuje Silver výsledek
+      zpět na původní Bronze měření. Když recenzent vznese dotaz, odkud pochází konkrétní křivka
+      v kapitole Results, jedním klikem doložíte celý řetězec od surových dat až po výpočet.
     actions:
       - wait: 1.5
       - highlight:
           selector: ".nav-tabs, .card-header"
-          label: "Záložka Links – směrované vazby původu dat"
-        hold: 3.0
+          label: "Záložka Links – auditní stopa pro recenzní řízení"
+        hold: 3.5
       - scroll_by: 260
         duration_s: 2.2
-        label: "Posouváme na seznam vazeb"
+        label: "Posouváme na vazbu is_derived_from"
       - highlight:
           selector: ".card-body"
-          label: "is_derived_from: Gold → Silver → Bronze"
+          label: "is_derived_from: Silver → Bronze"
         hold: 5.5
 
-  - id: "05_gold_kalibrace"
-    title: "5. Krok Gold: kalibrační model (MAE 3,57 °C) a přidělené Zenodo DOI"
-    url: "http://192.168.0.240/records/3"
+  - id: "04_invalid_discussion"
+    title: "4. Nevalidní měření (is_valid = false) jako poctivý podklad pro Discussion"
+    url: "{{ kadi_url }}/records"
+    kadi_record_id: "icaros48-raw-35c-invalid"
     narration: >
-      Na konci řetězce stojí Gold záznam icaros48-gold-kalibrace-v1.
-      Nese výslednou přesnost modelu MAE 3,57 stupně Celsia, licenci CC-BY-4.0
-      a přidělené testovací DOI ze Zenodo Sandboxu. Přes vazbu is_derived_from je pevně propojen
-      se vstupní Silver řadou.
+      Chybné měření, jako je výpadek paprsku při 35 stupních Celsia, z Bronze vrstvy nikdy nemažeme.
+      Označíme ho příznakem is_valid false a popíšeme příčinu v invalid_reason.
+      Výpočty ho automaticky přeskočí, ale v kapitole Discussion můžete transparentně popsat
+      anomálie, limity experimentu a proč bylo dané měření vyřazeno.
     actions:
       - wait: 1.5
       - highlight:
           selector: ".card-header, h1, .h4"
-          label: "Finální Gold záznam: model + DOI"
-        hold: 3.0
+          label: "Nevalidní měření zůstává v archivu (nemazat!)"
+        hold: 3.5
       - scroll_by: 340
         duration_s: 2.2
-        label: "Posouváme na metriky a Zenodo DOI"
-      - highlight:
-          selector: ".list-group, .card-body"
-          label: "MAE = 3,57 °C + testovací Zenodo DOI"
-        hold: 5.0
-
-  - id: "06_invalid_35c"
-    title: "6. FAIR práce s chybným měřením (35 °C): označit is_valid = false, nemazat!"
-    url: "http://192.168.0.240/records/4"
-    narration: >
-      Na závěr konkrétní ukázka chybného měření 35 stupňů Celsia, kde došlo v čase 795 sekund k výpadku paprsku na nulu.
-      Ve FAIR workflow tento záznam z Bronze vrstvy nemažeme. Pouze nastavíme is_valid na false
-      a do invalid_reason zapíšeme důvod. Výpočetní skripty ho pak automaticky přeskočí,
-      ale auditní stopa experimentu zůstane kompletní.
-    actions:
-      - wait: 1.5
-      - highlight:
-          selector: ".card-header, h1, .h4"
-          label: "Chybné měření 35 °C zůstává v Bronze"
-        hold: 3.0
-      - scroll_by: 340
-        duration_s: 2.2
-        label: "Posouváme na příznak is_valid = false"
+        label: "Posouváme na důvod vyřazení pro Discussion"
       - highlight:
           selector: ".list-group, .card-body"
           label: "is_valid = false + důvod výpadku v 795 s"

@@ -1,0 +1,66 @@
+# Scénář pro Video 7 (nové): Zveřejnění testovaného repozitáře na GitHub.com a citování v článku
+
+module_id: "07-github-repo-citace"
+output_video: "docs/tutorials/videos/07_github_repo_citace.mp4"
+voice: "cs-CZ-AntoninNeural"
+resolution: "1920x1080"
+core_url: "http://192.168.0.241:8501"
+kadi_url: "http://192.168.0.240"
+jupyter_url: "http://192.168.0.244:8888"
+kadi_login_url: "http://192.168.0.240/login"
+
+scenes:
+  - id: "01_repo_overview"
+    title: "1. Propojení konkrétního commitu repozitáře s naměřenými běhy v SCTEST217"
+    url: "{{ core_url }}/"
+    narration: >
+      V sedmé lekci uzavřeme publikační řetězec zveřejněním zdrojového kódu na GitHub.com.
+      Samotná data bez přesné verze kódu nestačí k plné reprodukovatelnosti.
+      Proto každý běh v SCTEST217 ukládá konkrétní Git commit SHA testovaného repozitáře.
+    actions:
+      - wait: 1.5
+      - highlight:
+          selector: ".topbar"
+          label: "SCTEST217 eviduje přesný Git commit SHA každého běhu"
+        hold: 4.5
+      - scroll_by: 340
+        duration_s: 2.2
+        label: "Posouváme na projekty a běhy"
+
+  - id: "02_prepare_release"
+    title: "2. Příprava repozitáře k publikaci (README, LICENSE, CITATION.cff, tag)"
+    url: "{{ core_url }}/tutorials/07-github-repo-citace"
+    narration: >
+      Před zveřejněním na GitHub.com ověřte, že v repozitáři nejsou hesla ani dočasné výsledky,
+      přidejte soubor README s návodem ke spuštění, licenci a soubor CITATION.cff.
+      Nakonec označte testovaný commit verzovaným tagem a publikujte release,
+      který přesně odpovídá výsledkům v Kadi4Mat a Zenodo.
+    actions:
+      - wait: 1.5
+      - scroll_to:
+          selector: "pre"
+          duration_s: 2.2
+          label: "Posouváme na příkazy pro tag, release a push na GitHub"
+      - highlight:
+          selector: "pre"
+          label: "git tag -a v1.0.0 → git push origin main --tags"
+        hold: 6.0
+
+  - id: "03_cite_code"
+    title: "3. Jak citovat GitHub repozitář a propojit jej s Zenodo DOI v článku"
+    url: "{{ core_url }}/tutorials/07-github-repo-citace"
+    narration: >
+      Ve vědeckém článku citujte kód v sekci Code Availability Statement a v referencích:
+      uveďte autory, rok, název softwaru, číslo verze nebo zkrácený commit SHA a URL na GitHub.com.
+      Nejvyšší úroveň důvěryhodnosti získáte propojením GitHub releasu se Zenodo archivací,
+      kdy jak kód, tak dataset mají vlastní trvalé DOI.
+    actions:
+      - wait: 1.5
+      - scroll_to:
+          selector: ".step-card:last-of-type, pre:last-of-type"
+          duration_s: 2.2
+          label: "Posouváme na vzor Code Availability Statement a citace"
+      - highlight:
+          selector: ".step-card:last-of-type, pre:last-of-type"
+          label: "Code Availability Statement + GitHub release / BibTeX"
+        hold: 6.0

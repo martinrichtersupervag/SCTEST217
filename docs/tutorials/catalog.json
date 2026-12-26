@@ -1,61 +1,57 @@
 {
   "title": "Výukový portál SCTEST217 – Katedra K217",
-  "subtitle": "České návody a výuková videa pro vědecký FAIR testbed (Kadi4Mat, JupyterLab, Zenodo DOI, ML)",
+  "subtitle": "Od surového měření přes medailonovou architekturu Kadi4Mat a JupyterLab až po Zenodo DOI a GitHub citaci",
   "modules": [
     {
       "id": "01-sctest217-workflow",
       "number": "01",
-      "title": "Celkové workflow SCTEST217 (Bronze → JupyterLab → Silver → Zenodo DOI)",
+      "title": "Celkové workflow SCTEST217 (od měření po publikaci a citaci)",
       "category": "Základy SCTEST217",
-      "duration": "~3 min",
-      "status": "guide_ready",
+      "duration": "~2 min",
+      "status": "storyboard_ready",
       "video_file": "01_sctest217_workflow.mp4",
-      "summary": "Kompletní cesta vědeckých dat od nahrání neměnných surových souborů (Bronze) přes analýzu v projektovém JupyterLabu (Silver) až po testovací zveřejnění s přidělením DOI v lokálním Zenodo Sandboxu.",
+      "summary": "Úvodní mapa celého důkazního řetězce: Kadi4Mat (Bronze/Silver/Gold), sdílený JupyterLab (CT 315) s Git proveniencí, Zenodo Sandbox DOI a citace kódu z GitHub.com.",
       "steps": [
         {
-          "heading": "1. Přehled prostředí SCTEST217",
-          "text": "Testbed odděluje sdílené jádro (Kadi4Mat :80, Lokální Zenodo Sandbox :8095, Core Dashboard :8501) od izolovaných projektových LXC kontejnerů (JupyterLab :8888). Každý projekt má vlastní Python prostředí a vlastní strom kolekcí v Kadi4Mat."
+          "heading": "1. Dvourežimový portál SCTEST217",
+          "text": "Portál propojuje externí laboratorní měření (např. Icaros48 přes /projects/new a /projects/<id>/upload) i automatizované testbedy (např. 5Gtestbed přes /runs)."
         },
         {
-          "heading": "2. Nahrání surových dat do 01 Bronze (neměnná vrstva)",
-          "text": "Surová měření z přístrojů (např. data/*.txt z Ophir Vega) se nahrávají do kolekce proj-<projekt>-01-bronze přes Python SDK TestbedClient.upload_bronze(). Surové soubory se nikdy nepřepisují (FAIR princip immutability)."
+          "heading": "2. Medailonová architektura v Kadi4Mat",
+          "text": "Tři jasně oddělené vrstvy: 01-bronze (neměnný důkaz měření), 02-silver (zpracování pro Results a Discussion) a 03-gold (finální výsledek pro Conclusion)."
         },
         {
-          "heading": "3. Zpracování a analýza v projektovém JupyterLabu (02 Silver)",
-          "text": "V projektovém JupyterLabu (např. Icaros48 na :8888) provedeme čištění dat (např. opravu časové osy na 15 Hz) a analytické notebooky. Výsledky uložíme přes tb.save_silver(..., derived_from=...) zpět do Kadi4Mat s automatickou vazbou is_derived_from."
+          "heading": "3. Sdílený JupyterLab (CT 315) a Git provenience",
+          "text": "Čisté notebooky jsou verzovány ve Forgejo Gitu (CT 314), výsledky se ukládají zpět do Kadi4Mat s vyhodnoceným .ipynb, .html reportem a commit SHA."
         },
         {
-          "heading": "4. Testovací zveřejnění a přidělení DOI (Lokální Zenodo Sandbox)",
-          "text": "Spuštěním publish_test_doi.py nebo tb.publish_to_zenodo() se vybrané soubory zabalí do standardu RO-Crate 1.1 se SHA-256 součty, odešlou na lokální Zenodo Sandbox (:8095) a získají testovací DOI (10.5072/zenodo.k217...). Publikace se automaticky zapíše i na hlavní dashboard (:8501)."
+          "heading": "4. Publikace dat (Zenodo DOI) a kódu (GitHub.com)",
+          "text": "Ověřený RO-Crate balíček dostane testovací DOI v Zenodo Sandboxu (:8095) a testovaný kód se zveřejní přes tag/release na GitHub.com."
         }
       ],
-      "code_example": "from sctest217 import TestbedClient\n\ntb = TestbedClient(project_id=\"icaros48\")\ntb.upload_bronze(\"data/1 C.txt\", identifier=\"icaros48-raw-1c\", title=\"Měření 1 °C\")\ntb.save_silver(\n    \"data_correctedTimeStamp/1 C.txt\",\n    identifier=\"icaros48-silver-1c\",\n    title=\"Měření 1 °C (opravený timestamp 15 Hz)\",\n    derived_from=\"icaros48-raw-1c\",\n)\npub = tb.publish_to_zenodo(title=\"Icaros48 Dataset\", files=[\"icaros48_silver_snapshot.rocrate.zip\"])\nprint(\"Přidělené DOI:\", pub[\"doi\"])"
+      "code_example": "from sctest217 import TestbedClient\n\ntb = TestbedClient(project_id=\"icaros48\")\ntb.upload_bronze(\"data/1 C.txt\", identifier=\"icaros48-raw-1c\", title=\"Měření 1 °C\")\ntb.save_silver(\"data_correctedTimeStamp/1 C.txt\", identifier=\"icaros48-silver-1c\", title=\"Měření 1 °C (15 Hz)\", derived_from=\"icaros48-raw-1c\")\npub = tb.publish_to_zenodo(title=\"Icaros48 Dataset\", files=[\"icaros48_silver_snapshot.rocrate.zip\"])\nprint(\"Přidělené DOI:\", pub[\"doi\"])"
     },
     {
       "id": "02-kadi4mat-orientace",
       "number": "02",
-      "title": "Pohyb v Kadi4Mat: kolekce, záznamy, metadata a vyhledávání",
+      "title": "Medailonová architektura v Kadi4Mat (01-bronze, 02-silver, 03-gold)",
       "category": "Kadi4Mat",
-      "duration": "~4 min",
-      "status": "guide_ready",
+      "duration": "~2 min",
+      "status": "storyboard_ready",
       "video_file": "02_kadi4mat_orientace.mp4",
-      "summary": "Praktický český průvodce prostředím Kadi4Mat pro každodenní práci na K217: orientace v menu, strom kolekcí Bronze/Silver/Gold, čtení typovaných metadat (QUDT/SOSA IRI), filtrování a export.",
+      "summary": "Proč nestačí jedna složka s daty: smysl tří medailonových vrstev, pravidlo neměnnosti, typovaná sémantická metadata (Extras + jednotky) a šablony Templates.",
       "steps": [
         {
-          "heading": "1. Orientace v horním menu Kadi4Mat",
-          "text": "Hlavní objekty jsou Records (jednotlivá měření či výsledky), Collections (složky/projekty), Templates (šablony metadat) a Groups (sdílení v týmu K217)."
+          "heading": "1. Oddělení rolí ve třech vrstvách",
+          "text": "01-bronze drží surový důkaz měření, 02-silver vyčištěné a analyzované řady, 03-gold kurátorované finální datasety, modely a tabulky pro publikaci."
         },
         {
-          "heading": "2. Strom kolekcí (Medailonová architektura)",
-          "text": "V záložce Collections otevři kořenovou kolekci sctest217-root → proj-<projekt> → podkolekce 01-bronze (surová data), 02-silver (opravená data a analýzy) a 03-gold (datasety, modely a publikace)."
+          "heading": "2. Sémantická metadata (Extras) a revize",
+          "text": "Každý záznam nese fyzikální jednotky (°C, Hz) a FAIR ontologie; každá úprava vytváří novou revizi bez ztráty historie."
         },
         {
-          "heading": "3. Detail záznamu (Record): soubory, Extras a revize",
-          "text": "Každý Record obsahuje přiložené soubory (Files), strukturovaná typovaná metadata s fyzikálními jednotkami a IRI odkazy (Extras), štítky (Tags) a kompletní historii změn (Revisions)."
-        },
-        {
-          "heading": "4. Vyhledávání, sdílení a export",
-          "text": "Záznamy lze filtrovat podle tagů (např. bronze, project:icaros48) nebo hodnot v Extras. Přes záložku Permissions sdílíš kolekci kolegům a přes Export stáhneš RO-Crate, JSON nebo PDF protokol."
+          "heading": "3. Šablony metadat (Templates)",
+          "text": "Jednotné šablony pro Bronze, Silver a Gold drží stejnou strukturu napříč celým projektem a umožňují automatické filtrování i výpočty."
         }
       ],
       "code_example": "# CLI kontrola/seed kolekcí projektu v Kadi4Mat:\nsctest217 seed-project --project icaros48 --title \"Icaros48\""
@@ -63,85 +59,131 @@
     {
       "id": "03-kadi4mat-workflow-lineage",
       "number": "03",
-      "title": "Kadi4Mat: Návrh workflow, šablony a dědění dat (Data Lineage)",
+      "title": "Bronze a Silver jako důkaz měření (podklad pro Results a Discussion)",
       "category": "Kadi4Mat",
       "duration": "~2 min",
-      "status": "guide_ready",
+      "status": "storyboard_ready",
       "video_file": "03_kadi4mat_workflow_lineage.mp4",
-      "summary": "Konkrétní průchod celým řetězcem na reálném měření Icaros48 (1 °C): šablona Bronze → surový záznam icaros48-raw-1c → opravený Silver icaros48-silver-1c s vazbou is_derived_from → Gold kalibrace s DOI + příklad nevalidního měření 35 °C bez smazání.",
+      "summary": "Jak surové záznamy v Bronze a zpracované řady v Silver s vazbou is_derived_from a transparentním vyřazením chybných měření (is_valid = false) podpírají kapitoly Results a Discussion.",
       "steps": [
         {
-          "heading": "1. Šablona sctest217-tpl-bronze-raw (/templates/1)",
-          "text": "Předem definuje povinná pole (project_id, sensor_model, sampling_rate_hz [Hz], temperature_c [°C], is_valid) s jednotkami a IRI, takže každé měření v projektu má jednotný formát."
+          "heading": "1. 01-bronze jako neměnný důkaz měření",
+          "text": "Záznam icaros48-raw-1c uchovává původní data z přístroje bez jakýchkoli zpětných úprav."
         },
         {
-          "heading": "2. Bronze záznam icaros48-raw-1c (/records/1)",
-          "text": "Uchovává původní neměnný soubor 1 C.txt z Ophir Vega (1 °C, 15 Hz, is_valid = true). Do tohoto záznamu se nikdy zpětně nezasahuje."
+          "heading": "2. 02-silver jako podklad pro Results",
+          "text": "Záznam icaros48-silver-1c dokumentuje použitou metodu i parametry a přímo napájí grafy a tabulky v kapitole Results."
         },
         {
-          "heading": "3. Silver záznam icaros48-silver-1c (/records/2) a vazba is_derived_from",
-          "text": "Obsahuje vyčištěnou časovou řadu 15 Hz (po CorrectTimeStampOphirVega.py) a v záložce Links nese směrovanou vazbu is_derived_from -> icaros48-raw-1c."
+          "heading": "3. Vazba is_derived_from pro recenzní řízení",
+          "text": "Směrovaný odkaz v záložce Links dokládá původ každého vypočteného výsledku."
         },
         {
-          "heading": "4. Gold záznam icaros48-gold-kalibrace-v1 (/records/3)",
-          "text": "Navazuje na Silver záznam a ukládá výslednou metriku kalibrace (MAE = 3,57 °C), licenci CC-BY-4.0 i přidělené testovací DOI ze Zenodo Sandboxu."
-        },
-        {
-          "heading": "5. FAIR filtrování bez mazání: nevalidní měření 35 °C (/records/4)",
-          "text": "Měření icaros48-raw-35c-invalid (výpadek paprsku na 0 µW v 795,4–798,1 s) zůstává v Bronze vrstvě, ale má is_valid = false a vyplněný důvod invalid_reason – skripty ho automaticky vynechají při zachování auditní stopy."
+          "heading": "4. Nevalidní měření (is_valid = false) pro Discussion",
+          "text": "Chybné měření (např. 35 °C) se nemaže, ale označí se is_valid = false a invalid_reason – poctivý podklad pro diskusi limitů a anomálií."
         }
       ],
-      "code_example": "# Vytvoření kompletního řetězce Bronze -> Silver -> Gold s lineage vazbami:\ntb.upload_bronze(\"data/1 C.txt\", identifier=\"icaros48-raw-1c\", title=\"Surové měření 1 °C\")\ntb.save_silver(\n    \"data_correctedTimeStamp/1 C.txt\",\n    identifier=\"icaros48-silver-1c\",\n    title=\"Opravená časová osa 15 Hz (1 °C)\",\n    derived_from=\"icaros48-raw-1c\",  # automaticky založí vazbu is_derived_from\n)"
+      "code_example": "tb.save_silver(\n    \"data_correctedTimeStamp/1 C.txt\",\n    identifier=\"icaros48-silver-1c\",\n    title=\"Opravená časová osa 15 Hz (1 °C)\",\n    derived_from=\"icaros48-raw-1c\",\n)"
     },
     {
       "id": "04-jupyter-zpet-do-kadi4mat",
       "number": "04",
-      "title": "Práce v Jupyter Notebooku a návrat výsledků zpět do Kadi4Mat jako nová série",
+      "title": "JupyterLab (CT 315): načtení z Kadi4Mat → analýza → uložení zpět",
       "category": "Jupyter & Analýza",
       "duration": "~2 min",
-      "status": "guide_ready",
+      "status": "storyboard_ready",
       "video_file": "04_jupyter_zpet_do_kadi4mat.mp4",
-      "summary": "Konkrétní postup na projektu Icaros48: práce v izolovaném JupyterLabu (CT 320), zápis výsledků zpět do kolekce 02-silver přes TestbedClient.save_silver() a ověření automatické vazby is_derived_from.",
+      "summary": "Kompletní reprodukovatelná smyčka: načtení dat z Kadi4Mat přes TestbedClient, matematická analýza v Jupyter notebooku a uložení výsledku zpět včetně vyhodnoceného .ipynb, .html reportu, git_commit_sha a vazby is_derived_from.",
       "steps": [
         {
-          "heading": "1. Projektový JupyterLab (http://192.168.0.245:8888)",
-          "text": "V izolovaném projektovém LXC jsou připraveny složky data/, data_correctedTimeStamp/, analytické notebooky (01–04) i soubor .env s automatickým napojením na Kadi4Mat a Core."
+          "heading": "1. Načtení dat z databáze Kadi4Mat",
+          "text": "Žádné lokální cesty – v notebooku na CT 315 načítáte záznamy přes tb.list_records() a tb.fetch_record()."
         },
         {
-          "heading": "2. Zápis nové série přes TestbedClient.save_silver()",
-          "text": "Z libovolné buňky notebooku uložíš vygenerovaný soubor/tabulku/graf do Kadi4Mat včetně parametrů výpočtu v Extras a odkazu derived_from na zdrojový záznam."
+          "heading": "2. Matematická analýza a vizualizace",
+          "text": "V běžných buňkách provedete filtrování, regresní nebo statistickou analýzu a vykreslíte grafy."
         },
         {
-          "heading": "3. Kontrola v 02-silver (/collections/5) a ověření Links (/records/2?tab=links)",
-          "text": "Nová série se objeví v proj-icaros48-02-silver a v záložce Links nese automatickou směrovanou vazbu is_derived_from zpět na původní neměnný Bronze záznam."
+          "heading": "3. Uložení zpět do Kadi4Mat s proveniencí",
+          "text": "tb.save_silver(..., notebook_path=...) automaticky přiloží vyhodnocený .ipynb, exportovaný .html report, git_commit_sha a vazbu is_derived_from."
         }
       ],
-      "code_example": "from sctest217 import TestbedClient\n\ntb = TestbedClient(project_id=\"icaros48\")\ntb.save_silver(\n    \"data_correctedTimeStamp/1 C.txt\",\n    identifier=\"icaros48-silver-1c\",\n    title=\"Icaros48 – Opravená časová osa 15 Hz (1 °C)\",\n    derived_from=\"icaros48-raw-1c\",\n    extras=[\n        {\"key\": \"method_name\", \"type\": \"str\", \"value\": \"CorrectTimeStampOphirVega (15 Hz)\"},\n        {\"key\": \"sampling_rate_hz\", \"type\": \"float\", \"value\": 15.0, \"unit\": \"Hz\"},\n    ],\n)"
+      "code_example": "from sctest217 import TestbedClient\n\ntb = TestbedClient(project_id=\"icaros48\")\n# 1) Načtení dat z Kadi4Mat\nrecords = tb.list_records(collection=\"proj-icaros48-01-bronze\")\nraw_dir = tb.fetch_record(\"icaros48-raw-1c\")\n\n# 2) Matematická analýza / grafy -> uložení do souboru\n# ... pandas / numpy / scipy / matplotlib ...\n\n# 3) Uložení výsledku zpět do Kadi4Mat vč. snapshotu notebooku a Git commitu\ntb.save_silver(\n    \"data_correctedTimeStamp/1 C.txt\",\n    identifier=\"icaros48-silver-1c\",\n    title=\"Icaros48 – Analýza 15 Hz (1 °C)\",\n    derived_from=\"icaros48-raw-1c\",\n    notebook_path=\"notebooks/01_prvni_analyza_dat.ipynb\",\n    extras=[{\"key\": \"sampling_rate_hz\", \"type\": \"float\", \"value\": 15.0, \"unit\": \"Hz\"}],\n)"
     },
     {
       "id": "05-ml-dataset-finetuning",
       "number": "05",
-      "title": "Příprava dat pro strojové učení a práce s fine-tuningem",
+      "title": "Vrstva 03 Gold jako podklad pro Conclusion (ML dataset & fine-tuning)",
       "category": "Strojové učení (Gold)",
       "duration": "~2 min",
-      "status": "guide_ready",
+      "status": "storyboard_ready",
       "video_file": "05_ml_dataset_finetuning.mp4",
-      "summary": "Konkrétní průchod vrstvou 03 Gold na projektu Icaros48: filtrování is_valid=true (vyřazení 35 °C bez mazání), rozdělení 70/15/15 po celých měřeních (bez Data Leakage), uložení ML Training Presetu (/records/5) a vazba trained_on na výsledný model + DOI.",
+      "summary": "Jak vzniká finální ověřený výsledek v 03-gold (filtrování is_valid = true, dělení 70/15/15 bez Data Leakage, vazba trained_on), který přímo podpírá závěry (Conclusion) článku.",
       "steps": [
         {
-          "heading": "1. Filtrování validních měření (is_valid = true)",
-          "text": "Vadná měření (např. icaros48-raw-35c-invalid na /records/4 s výpadkem paprsku v 795 s) se nemažou, ale díky is_valid = false se do trénovací sady automaticky nedostanou."
+          "heading": "1. Co patří do 03-gold",
+          "text": "Curated datasety, zmrazené trénovací presety a finální modely se souhrnnými metrikami – přímý podklad pro kapitolu Conclusion."
         },
         {
-          "heading": "2. Dělení 70/15/15 po celých měřeních & ML Training Preset (/records/5)",
-          "text": "Dělení probíhá po celých měřeních (nikoli po oknech), čímž se zabrání Data Leakage. Kompletní konfigurace příznaků (S(30s), I(30s), Hilbert Δφ) a hyperparametry fine-tuningu se uloží jako záznam icaros48-gold-ml-preset-v1 do 03-gold."
+          "heading": "2. Důvěryhodný závěr bez úniku dat",
+          "text": "Vyloučení nevalidních měření (is_valid = false) a rozdělení 70/15/15 striktně po celých měřeních."
         },
         {
-          "heading": "3. Provázání vazbou trained_on a publikace DOI",
-          "text": "Natrénovaný/dotrénovaný model (icaros48-gold-kalibrace-v1) je napojen vazbou trained_on na přesný ML Preset a lze jej rovnou otestovat publikací RO-Crate v lokálním Zenodo Sandboxu (:8095)."
+          "heading": "3. Auditní stopa až do závěru",
+          "text": "Vazby is_derived_from a trained_on propojují závěrečné číslo (např. MAE = 3,57 °C) zpět až k surovému měření."
         }
       ],
-      "code_example": "# Uložení reprodukovatelného ML Presetu a napojení výsledného modelu:\ntb.kadi.link_records(\"icaros48-gold-ml-preset-v1\", \"icaros48-silver-1c\", name=\"is_derived_from\")\ntb.kadi.link_records(\"icaros48-gold-kalibrace-v1\", \"icaros48-gold-ml-preset-v1\", name=\"trained_on\")"
+      "code_example": "tb.kadi.link_records(\"icaros48-gold-ml-preset-v1\", \"icaros48-silver-1c\", name=\"is_derived_from\")\ntb.kadi.link_records(\"icaros48-gold-kalibrace-v1\", \"icaros48-gold-ml-preset-v1\", name=\"trained_on\")"
+    },
+    {
+      "id": "06-zenodo-publikace-citace",
+      "number": "06",
+      "title": "Zveřejnění datasetu do Zenodo Sandbox a citování DOI v článku",
+      "category": "Publikace & Citace",
+      "duration": "~2 min",
+      "status": "storyboard_ready",
+      "video_file": "06_zenodo_publikace_citace.mp4",
+      "summary": "Praktický postup zabalení Gold datasetu do RO-Crate 1.1 se SHA-256, zveřejnění v lokálním Zenodo Sandboxu (:8095) s přidělením DOI a správná citace datasetu ve vědeckém článku.",
+      "steps": [
+        {
+          "heading": "1. Příprava RO-Crate 1.1 balíčku se SHA-256",
+          "text": "Ověřte název datasetu, autory, licenci (např. CC-BY-4.0), verzi a kontrolní součty."
+        },
+        {
+          "heading": "2. Publikace na testovací instanci Zenodo Sandbox (:8095)",
+          "text": "Vyzkoušejte celý proces bezpečně nanečisto pomocí tb.publish_to_zenodo(...) dříve, než dataset vydáte na ostrém zenodo.org."
+        },
+        {
+          "heading": "3. Citace DOI v článku (Data Availability Statement + BibTeX)",
+          "text": "Uveďte odkaz na DOI v sekci Data Availability Statement a přidejte kompletní záznam do seznamu literatury."
+        }
+      ],
+      "code_example": "pub = tb.publish_to_zenodo(\n    title=\"Icaros48 – Optical Fiber Temperature Response Dataset (v1.0)\",\n    files=[\"icaros48_gold_snapshot.rocrate.zip\"],\n)\nprint(\"Testovací DOI:\", pub[\"doi\"])\n\n# --- Data Availability Statement (do článku) ---\n# The datasets generated and analyzed during this study are available in Zenodo\n# at https://doi.org/10.5072/zenodo.k217.icaros48-v1 (CC-BY-4.0).\n\n# --- BibTeX ---\n# @dataset{richter_2026_icaros48,\n#   author    = {Richter, Martin},\n#   title     = {Icaros48 -- Optical Fiber Temperature Response Dataset},\n#   year      = {2026},\n#   publisher = {Zenodo},\n#   version   = {1.0},\n#   doi       = {10.5072/zenodo.k217.icaros48-v1}\n# }"
+    },
+    {
+      "id": "07-github-repo-citace",
+      "number": "07",
+      "title": "Zveřejnění testovaného repozitáře na GitHub.com a citování v článku",
+      "category": "Publikace & Citace",
+      "duration": "~2 min",
+      "status": "storyboard_ready",
+      "video_file": "07_github_repo_citace.mp4",
+      "summary": "Jak zveřejnit čistý, reprodukovatelný repozitář na GitHub.com (README, LICENSE, CITATION.cff, release tag odpovídající testovanému commit SHA) a citovat jej vedle Zenodo DOI.",
+      "steps": [
+        {
+          "heading": "1. Kontrola a označení testovaného commitu",
+          "text": "Odstraňte dočasné výsledky a hesla, přidejte README.md, LICENSE a CITATION.cff. Označte přesný commit použitý při měření."
+        },
+        {
+          "heading": "2. Push tagu a vytvoření GitHub release",
+          "text": "Publikujte verzovaný release (např. v1.0.0) na GitHub.com; volitelně jej propojte se Zenodo pro přidělení DOI samotnému kódu."
+        },
+        {
+          "heading": "3. Citace kódu v článku (Code Availability Statement + BibTeX)",
+          "text": "Uveďte verzi nebo zkrácený commit SHA, URL repozitáře a provázání na DOI datasetu."
+        }
+      ],
+      "code_example": "# Vytvoření tagu a publikace testované verze na GitHub.com:\ngit tag -a v1.0.0 -m \"Release v1.0.0 matching Kadi4Mat / Zenodo evaluation\"\ngit push origin main --tags\n\n# --- Code Availability Statement (do článku) ---\n# The testbed infrastructure and evaluation scripts (v1.0.0, commit SHA: a8dba16)\n# are publicly available at https://github.com/martinrichtersupervag/5gddstestbed.\n\n# --- BibTeX ---\n# @software{richter_2026_5gddstestbed,\n#   author  = {Richter, Martin},\n#   title   = {5G DDS Testbed and Decosis Monorepo},\n#   year    = {2026},\n#   version = {v1.0.0},\n#   url     = {https://github.com/martinrichtersupervag/5gddstestbed}\n# }"
     }
   ]
 }
