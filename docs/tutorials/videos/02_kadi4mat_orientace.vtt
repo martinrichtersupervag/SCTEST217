@@ -1,19 +1,13 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:20.800
-Vítejte ve druhé lekci výukového portálu SCTEST217, zaměřené na pohyb v systému Kadi4Mat. Horní lišta rozděluje celý systém na čtyři hlavní části: Records pro jednotlivá měření a výsledky, Collections pro hierarchii projektů, Templates pro FAIR šablony metadat a Groups pro sdílení v rámci katedry K217.
+00:00:00.400 --> 00:00:21.496
+Ve druhé lekci si vysvětlíme smysl třívrstvé medailonové architektury v Kadi4Mat. Když mícháte surové logy, rozpracované tabulky a finální grafy v jedné složce, ztrácíte jistotu, z čeho konkrétní výsledek vznikl. Medailonový model odděluje surový důkaz, zpracování a publikační výstup do tří jasně řízených vrstev.
 
-00:00:23.200 --> 00:00:44.488
-V záložce Collections najdeme přehlednou hierarchii projektů. Pod kořenovou kolekcí sctest217-root má každý projekt, například Icaros 48, tři oddělené vrstvy: 01 Bronze pro surová neměnná data, 02 Silver pro vyčištěné a analyzované řady a 03 Gold pro finální datasety, modely a publikace.
+00:00:23.896 --> 00:00:48.160
+Pod kolekcí projektu má každý výzkum stejné tři podkolekce. Vrstva 01 Bronze uchovává surová, neměnná data z přístroje spolu se SHA-256 kontrolními součty. Vrstva 02 Silver obsahuje vyčištěné, přepočítané a analyzované datové řady. A vrstva 03 Gold nese finální, ověřené datasety, modely a tabulky připravené pro publikaci.
 
-00:00:46.888 --> 00:01:02.968
-V záložce Records vidíme konkrétní záznamy měření i jejich zpracovaných verzí. Pomocí vyhledávacího pole a štítků, jako jsou bronze, silver nebo project:icaros48, lze během vteřiny vyfiltrovat přesně ta měření, se kterými chceme pracovat.
+00:00:50.560 --> 00:01:10.864
+Záznam v Kadi4Mat není jen příloha souboru. V sekci Extras nese typovaná metadata, fyzikální jednotky a sémantické odkazy na ontologie. Každá změna navíc vytvoří novou revizi, takže původní experimentální fakt zůstane dlouhodobě čitelný nejen pro vás, ale i pro recenzenty a kolegy za několik let.
 
-00:01:05.368 --> 00:01:22.672
-Po otevření konkrétního záznamu najdeme přiložené datové soubory v sekci Files a strukturovaná metadata v sekci Extras včetně fyzikálních jednotek a sémantických IRI odkazů. Každá úprava navíc vytváří novou revizi, takže historie experimentu zůstává plně dohledatelná.
-
-00:01:25.072 --> 00:01:38.992
-V sekci Templates jsou připraveny předdefinované FAIR šablony pro vrstvy Bronze, Silver i Gold. Při zakládání nového záznamu stačí šablonu vybrat a všechna povinná pole včetně jednotek a ontologií se předvyplní automaticky.
-
-00:01:41.392 --> 00:01:57.928
-Pro spolupráci v rámci katedry K217 slouží sekce Groups a oprávnění u každé kolekce. Libovolný záznam nebo celou kolekci lze kdykoli exportovat do formátu RO-Crate, JSON nebo PDF, nebo publikovat nanečisto do našeho lokálního Zenodo Sandboxu.
+00:01:13.264 --> 00:01:27.664
+Jednotný význam vrstev zaručují šablony v sekci Templates. Definují povinná pole pro Bronze, Silver i Gold, takže všechna měření v projektu mají stejnou strukturu a dají se automaticky filtrovat, kontrolovat i zpracovávat v JupyterLabu.

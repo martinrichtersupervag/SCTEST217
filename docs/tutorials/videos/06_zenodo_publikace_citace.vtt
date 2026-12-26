@@ -1,0 +1,13 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:14.560
+V šesté lekci si ukážeme, jak ověřený dataset z vrstvy Gold zveřejnit do Zenodo a jak získaný odkaz správně citovat ve vědeckém článku. Vše si bezpečně vyzkoušíme nad naší lokální testovací instancí Zenodo Sandbox.
+
+00:00:16.960 --> 00:00:37.768
+Zabalíme finální soubory, metadata i kontrolní součty SHA-256 do standardu RO-Crate 1.1 a odešleme je do Zenodo pomocí metody publish_to_zenodo. Před ostrou publikací na zenodo.org vždy nejdříve ověříme název, autory, licenci a popis verze v naší lokální testovací instanci.
+
+00:00:40.168 --> 00:01:00.664
+V lokálním Zenodo Sandboxu vidíme zveřejněný záznam, přiložený archiv RO-Crate a přidělené testovací DOI, například ve tvaru 10.5072/zenodo.k217. Když je vše v pořádku, stejným postupem publikujeme ostrou verzi na zenodo.org a získáme trvalé, neměnné DOI pro recenzi i finální článek.
+
+00:01:03.064 --> 00:01:18.736
+V samotném článku uvedeme DOI na dvou místech: v sekci Data Availability Statement s krátkým odkazem na repozitář dat a v seznamu literatury jako plnou citaci včetně autorů, roku, názvu datasetu, verze, vydavatele Zenodo a klikatelného odkazu doi.org.

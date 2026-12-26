@@ -1,16 +1,16 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:25.480
-V páté lekci si ukážeme přípravu dat pro strojové učení a práci s fine-tuningem na příkladu projektu Icaros 48. Prvním pravidlem čistého datasetu je filtrovat pouze validní záznamy. Vadná měření, jako je 35 stupňů Celsia s výpadkem paprsku, mají v Kadi4Mat příznak is_valid nastavený na false, takže je přípravný skript automaticky vyloučí ještě před rozdělením dat.
+00:00:00.400 --> 00:00:22.072
+V páté lekci se podíváme na vrstvu 03 Gold. Zatímco Bronze a Silver dokazují průběh měření a analýzy, vrstva Gold shrnuje finální, ověřené a reprodukovatelné výstupy: finální modely, souhrnné tabulky i trénovací presety. Právě tyto artefakty přímo podpírají tvrzení v kapitole Conclusion vašeho vědeckého článku.
 
-00:00:27.880 --> 00:00:41.296
-Všechny připravené trénovací sestavy, konfigurace fine-tuningu i výsledné natrénované modely ukládáme do kolekce 03 Gold. Zde vidíme pohromadě jak trénovací preset, tak finální kalibrační model.
+00:00:24.472 --> 00:00:39.472
+Aby byly závěry v Conclusion obhajitelné, musí do finálního datasetu a modelu vstoupit pouze validní měření. Záznamy s příznakem is_valid false zůstávají v archivu pro audit, ale do Gold výstupů se automaticky nepromítají.
 
-00:00:43.696 --> 00:01:10.096
-Otevřeme konkrétní záznam icaros48-gold-ml-preset-v1. Klíčové je rozdělení train, validation a test v poměru 70, 15 a 15 procent striktně po celých měřeních, nikoli po jednotlivých oknech, aby nedošlo k úniku dat. Dále jsou zde přesně uloženy použité příznaky, parametry fine-tuningu základního modelu i validační chyba MAE 3,41 stupně Celsia.
+00:00:41.872 --> 00:00:59.872
+V záznamu icaros48-gold-ml-preset-v1 je přesně zmrazeno rozdělení dat 70, 15 a 15 procent po celých měřeních, aby nedošlo k úniku dat mezi trénovací a testovací sadou. Uloženy jsou také vybrané příznaky a hyperparametry fine-tuningu.
 
-00:01:12.496 --> 00:01:30.832
-V záložce Links vidíme přesnou provázanost: trénovací preset vychází ze Silver dat vazbou is_derived_from a výsledný model je na tento preset navázán vazbou trained_on. Při každém dalším fine-tuningu tak přesně víme, na jakých datech a s jakými parametry model vznikl.
+00:01:02.272 --> 00:01:19.528
+Na konci stojí finální záznam icaros48-gold-kalibrace-v1. Nese hlavní hodnotu, kterou uvádíte v závěru článku – například chybu MAE 3,57 stupně Celsia – spolu s licencí CC-BY-4.0 a odkazem na vydané DOI.
 
-00:01:33.232 --> 00:01:51.040
-Jakmile jsme s přesností natrénovaného nebo dotrénovaného modelu spokojeni, zabalíme dataset, notebooky i výsledné váhy do archivu RO-Crate a publikujeme je nanečisto v lokálním Zenodo Sandboxu. Získáme testovací DOI a můžeme vše bezpečně ověřit před ostrou publikací článku.
+00:01:21.928 --> 00:01:38.008
+Záložka Links uzavírá celý důkazní řetězec: od surového měření v Bronze přes analýzu v Silver a trénovací preset až po finální model přes vazbu trained_on. V další lekci si ukážeme, jak tento Gold balíček zveřejnit v Zenodo a správně ho citovat.

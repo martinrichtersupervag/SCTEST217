@@ -1,0 +1,10 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:18.232
+V sedmé lekci uzavřeme publikační řetězec zveřejněním zdrojového kódu na GitHub.com. Samotná data bez přesné verze kódu nestačí k plné reprodukovatelnosti. Proto každý běh v SCTEST217 ukládá konkrétní Git commit SHA testovaného repozitáře.
+
+00:00:20.632 --> 00:00:39.952
+Před zveřejněním na GitHub.com ověřte, že v repozitáři nejsou hesla ani dočasné výsledky, přidejte soubor README s návodem ke spuštění, licenci a soubor CITATION.cff. Nakonec označte testovaný commit verzovaným tagem a publikujte release, který přesně odpovídá výsledkům v Kadi4Mat a Zenodo.
+
+00:00:42.352 --> 00:01:02.968
+Ve vědeckém článku citujte kód v sekci Code Availability Statement a v referencích: uveďte autory, rok, název softwaru, číslo verze nebo zkrácený commit SHA a URL na GitHub.com. Nejvyšší úroveň důvěryhodnosti získáte propojením GitHub releasu se Zenodo archivací, kdy jak kód, tak dataset mají vlastní trvalé DOI.

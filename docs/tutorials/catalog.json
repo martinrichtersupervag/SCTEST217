@@ -8,7 +8,7 @@
       "title": "Celkové workflow SCTEST217 (od měření po publikaci a citaci)",
       "category": "Základy SCTEST217",
       "duration": "~2 min",
-      "status": "storyboard_ready",
+      "status": "guide_ready",
       "video_file": "01_sctest217_workflow.mp4",
       "summary": "Úvodní mapa celého důkazního řetězce: Kadi4Mat (Bronze/Silver/Gold), sdílený JupyterLab (CT 315) s Git proveniencí, Zenodo Sandbox DOI a citace kódu z GitHub.com.",
       "steps": [
@@ -37,7 +37,7 @@
       "title": "Medailonová architektura v Kadi4Mat (01-bronze, 02-silver, 03-gold)",
       "category": "Kadi4Mat",
       "duration": "~2 min",
-      "status": "storyboard_ready",
+      "status": "guide_ready",
       "video_file": "02_kadi4mat_orientace.mp4",
       "summary": "Proč nestačí jedna složka s daty: smysl tří medailonových vrstev, pravidlo neměnnosti, typovaná sémantická metadata (Extras + jednotky) a šablony Templates.",
       "steps": [
@@ -62,7 +62,7 @@
       "title": "Bronze a Silver jako důkaz měření (podklad pro Results a Discussion)",
       "category": "Kadi4Mat",
       "duration": "~2 min",
-      "status": "storyboard_ready",
+      "status": "guide_ready",
       "video_file": "03_kadi4mat_workflow_lineage.mp4",
       "summary": "Jak surové záznamy v Bronze a zpracované řady v Silver s vazbou is_derived_from a transparentním vyřazením chybných měření (is_valid = false) podpírají kapitoly Results a Discussion.",
       "steps": [
@@ -91,7 +91,7 @@
       "title": "JupyterLab (CT 315): načtení z Kadi4Mat → analýza → uložení zpět",
       "category": "Jupyter & Analýza",
       "duration": "~2 min",
-      "status": "storyboard_ready",
+      "status": "guide_ready",
       "video_file": "04_jupyter_zpet_do_kadi4mat.mp4",
       "summary": "Kompletní reprodukovatelná smyčka: načtení dat z Kadi4Mat přes TestbedClient, matematická analýza v Jupyter notebooku a uložení výsledku zpět včetně vyhodnoceného .ipynb, .html reportu, git_commit_sha a vazby is_derived_from.",
       "steps": [
@@ -116,7 +116,7 @@
       "title": "Vrstva 03 Gold jako podklad pro Conclusion (ML dataset & fine-tuning)",
       "category": "Strojové učení (Gold)",
       "duration": "~2 min",
-      "status": "storyboard_ready",
+      "status": "guide_ready",
       "video_file": "05_ml_dataset_finetuning.mp4",
       "summary": "Jak vzniká finální ověřený výsledek v 03-gold (filtrování is_valid = true, dělení 70/15/15 bez Data Leakage, vazba trained_on), který přímo podpírá závěry (Conclusion) článku.",
       "steps": [
@@ -141,7 +141,7 @@
       "title": "Zveřejnění datasetu do Zenodo Sandbox a citování DOI v článku",
       "category": "Publikace & Citace",
       "duration": "~2 min",
-      "status": "storyboard_ready",
+      "status": "guide_ready",
       "video_file": "06_zenodo_publikace_citace.mp4",
       "summary": "Praktický postup zabalení Gold datasetu do RO-Crate 1.1 se SHA-256, zveřejnění v lokálním Zenodo Sandboxu (:8095) s přidělením DOI a správná citace datasetu ve vědeckém článku.",
       "steps": [
@@ -166,7 +166,7 @@
       "title": "Zveřejnění testovaného repozitáře na GitHub.com a citování v článku",
       "category": "Publikace & Citace",
       "duration": "~2 min",
-      "status": "storyboard_ready",
+      "status": "guide_ready",
       "video_file": "07_github_repo_citace.mp4",
       "summary": "Jak zveřejnit čistý, reprodukovatelný repozitář na GitHub.com (README, LICENSE, CITATION.cff, release tag odpovídající testovanému commit SHA) a citovat jej vedle Zenodo DOI.",
       "steps": [
