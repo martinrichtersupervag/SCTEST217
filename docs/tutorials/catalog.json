@@ -138,27 +138,39 @@
     {
       "id": "06-zenodo-publikace-citace",
       "number": "06",
-      "title": "Zveřejnění datasetu do Zenodo Sandbox a citování DOI v článku",
+      "title": "Automatizovaná publikace z menu SCTEST217 do lokálního Zenodo a export RO-Crate",
       "category": "Publikace & Citace",
-      "duration": "~2 min",
+      "duration": "~2,5 min",
       "status": "guide_ready",
       "video_file": "06_zenodo_publikace_citace.mp4",
-      "summary": "Praktický postup zabalení Gold datasetu do RO-Crate 1.1 se SHA-256, zveřejnění v lokálním Zenodo Sandboxu (:8095) s přidělením DOI a správná citace datasetu ve vědeckém článku.",
+      "summary": "Kompletní průvodce webovým menu Publikace v SCTEST217: převzetí dat z hlavičky aktivního projektu, živý náhled BibTeX, výběr dat Gold/Silver/Bronze, Jupyter notebooků, GitHub repozitáře i PDF příloh, stažení RO-Crate na disk a kontrola v lokálním Zenodo Sandboxu před ostrým zveřejněním.",
       "steps": [
         {
-          "heading": "1. Příprava RO-Crate 1.1 balíčku se SHA-256",
-          "text": "Ověřte název datasetu, autory, licenci (např. CC-BY-4.0), verzi a kontrolní součty."
+          "heading": "1. Horní menu Publikace ▾ a aktivní projekt",
+          "text": "V pravém horním rohu zkontrolujte aktivní projekt (např. icaros48) a otevřete menu Publikace → Publikovat do lokálního Zenodo & Export RO-Crate."
         },
         {
-          "heading": "2. Publikace na testovací instanci Zenodo Sandbox (:8095)",
-          "text": "Vyzkoušejte celý proces bezpečně nanečisto pomocí tb.publish_to_zenodo(...) dříve, než dataset vydáte na ostrém zenodo.org."
+          "heading": "2. Převzetí parametrů z hlavičky projektu, FAIR licence, auto-verze a živý náhled BibTeX",
+          "text": "Formulář automaticky převezme autory, afiliaci, název, typ exportu spojený s FAIR licencí (CC-BY-4.0, MIT, duální CC-BY-4.0 + MIT) i automaticky navyšovanou verzi (+0.1 / +1.0) z hlavičky projektu. Rozbalte 👁️ Živý náhled BibTeX & Data / Code Availability Statement a zkontrolujte citaci."
         },
         {
-          "heading": "3. Citace DOI v článku (Data Availability Statement + BibTeX)",
-          "text": "Uveďte odkaz na DOI v sekci Data Availability Statement a přidejte kompletní záznam do seznamu literatury."
+          "heading": "3. Kdy a které datové sady a Jupyter notebooky přiložit",
+          "text": "V sekci A vyberte datové sady z Kadi4Mat (typicky 03-gold pro Conclusion nebo 02-silver pro Results). V sekci B nepřikládejte pracovní/pokusné soubory – označte jen ověřené výsledkové notebooky (nebo celou čistou analytickou řadu 01–05) včetně automatického .html reportu (nbconvert)."
+        },
+        {
+          "heading": "4. Kdy přiložit GitHub repozitář a další soubory (např. PDF)",
+          "text": "Sekci C (GitHub / Forgejo snapshot s přesným commit SHA v GIT_PROVENANCE.json) zapněte vždy, když publikujete vyhodnocovací algoritmus, skripty nebo testbed. V sekci D připojte lokální soubory z počítače – např. finální PDF reporty z results/ nebo kalibrační protokoly."
+        },
+        {
+          "heading": "5. Volba výstupu: test v lokálním Zenodo vs. stažení RO-Crate (.rocrate.zip) na disk",
+          "text": "V Kroku 3 můžete balíček buď jedním klikem publikovat nanečisto do lokálního Zenodo Sandboxu (získáte testovací DOI a archiv zůstane uložen na serveru), nebo jej pouze elektronicky zabalit se SHA-256 součty a stáhnout na disk jako .rocrate.zip."
+        },
+        {
+          "heading": "6. Kontrola testovací publikace v lokálním Zenodo před ostrým zveřejněním",
+          "text": "Před nahráním na veřejné zenodo.org (kde je vydané DOI trvalé a neměnné) ověřte v zeleném panelu publikace i v lokálním Zenodo Sandboxu (:8443 / :8095) jména autorů, verzi, FAIR licenci, kontrolní součet SHA-256, obsah staženého .rocrate.zip (vč. CITATION.bib a CITATION.cff) a funkčnost BibTeX citace v článku."
         }
       ],
-      "code_example": "pub = tb.publish_to_zenodo(\n    title=\"Icaros48 – Optical Fiber Temperature Response Dataset (v1.0)\",\n    files=[\"icaros48_gold_snapshot.rocrate.zip\"],\n)\nprint(\"Testovací DOI:\", pub[\"doi\"])\n\n# --- Data Availability Statement (do článku) ---\n# The datasets generated and analyzed during this study are available in Zenodo\n# at https://doi.org/10.5072/zenodo.k217.icaros48-v1 (CC-BY-4.0).\n\n# --- BibTeX ---\n# @dataset{richter_2026_icaros48,\n#   author    = {Richter, Martin},\n#   title     = {Icaros48 -- Optical Fiber Temperature Response Dataset},\n#   year      = {2026},\n#   publisher = {Zenodo},\n#   version   = {1.0},\n#   doi       = {10.5072/zenodo.k217.icaros48-v1}\n# }"
+      "code_example": "# Automatizovaně ve Web UI SCTEST217:\n#   1. Vpravo nahoře vyberte aktivní projekt (např. icaros48)\n#   2. Menu: Publikace ▾ -> 🚀 Publikovat do lokálního Zenodo & Export RO-Crate\n#   3. Zkontrolujte převzatou hlavičku, rozbalte 👁️ Živý náhled BibTeX a zvolte obsah (A: Kadi4Mat, B: Notebooky, C: GitHub, D: PDF)\n#   4. Klikněte na 'Zabalit RO-Crate + Publikovat do lokálního Zenodo' nebo 'Pouze elektronicky zabalit a stáhnout RO-Crate (.rocrate.zip)'\n\n# --- Ukázka automaticky vygenerovaného výstupu pro článek ---\n# Data Availability Statement:\n# The datasets generated and analyzed during this study are available in Zenodo\n# at https://doi.org/10.5072/zenodo.k217.icaros48-v1.0 (CC-BY-4.0).\n# The analysis notebooks and evaluation source code (v1.0) are publicly available\n# at https://github.com/martinrichtersupervag/icaros48.\n\n# BibTeX:\n# @dataset{richter_2026_icaros48,\n#   author    = {Richter, Martin},\n#   title     = {Icaros48 -- Optical Fiber Temperature Response Dataset},\n#   year      = {2026},\n#   publisher = {Zenodo},\n#   version   = {1.0},\n#   doi       = {10.5072/zenodo.k217.icaros48-v1.0}\n# }"
     },
     {
       "id": "07-github-repo-citace",

@@ -345,11 +345,11 @@ def render_project_header_fields_html(hdr: Dict[str, str], include_layer_select:
                 ("BRONZE", "🥉 BRONZE – Surová primární měření"),
             ]
         )
-        layer_block = f"<label>Medailonová vrstva<select name='layer'>{layer_opts}</select></label>"
+        layer_block = f"<label><span>Medailonová vrstva</span><select name='layer' id='pubLayerSelect'>{layer_opts}</select></label>"
 
     return f"""
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(310px,1fr));margin-bottom:10px;">
-      <label>Typ exportu &amp; spojená FAIR licence
+      <label><span>Typ exportu &amp; spojená FAIR licence</span>
         <select name="export_preset" id="pubExportPreset" onchange="if(window.onExportPresetChange) onExportPresetChange(this.value);">
           {preset_opts}
         </select>
@@ -357,38 +357,38 @@ def render_project_header_fields_html(hdr: Dict[str, str], include_layer_select:
       {layer_block}
     </div>
     <div class="grid">
-      <label>Autor / Autoři (<code>Příjmení, Jméno</code>; více oddělte <code>;</code>)
+      <label><span>Autor / Autoři (<code>Příjmení, Jméno</code>; více oddělte <code>;</code>)</span>
         <input type="text" name="pub_authors" id="pubAuthors" value="{html.escape(hdr['authors'])}" placeholder="Richter, Martin">
       </label>
-      <label>Pracoviště / Afiliace
+      <label><span>Pracoviště / Afiliace</span>
         <input type="text" name="pub_affiliation" id="pubAffiliation" value="{html.escape(hdr['affiliation'])}" placeholder="UNOB – K217">
       </label>
-      <label>ORCID autora (volitelné)
+      <label><span>ORCID autora (volitelné)</span>
         <input type="text" name="pub_orcid" id="pubOrcid" value="{html.escape(hdr['orcid'])}" placeholder="0000-0002-1825-0097">
       </label>
-      <label>Publikační název (anglicky – pro DOI &amp; BibTeX)
+      <label><span>Publikační název (anglicky – pro DOI &amp; BibTeX)</span>
         <input type="text" name="pub_title" id="pubTitle" value="{html.escape(hdr['publication_title'])}" placeholder="např. Icaros48 – Optical Fiber Temperature Response Dataset">
       </label>
-      <label>Verze (<code>version</code>)
+      <label><span>Verze (<code>version</code>)</span>
         <input type="text" name="pub_version" id="pubVersion" value="{html.escape(hdr['version'])}" placeholder="1.0">
       </label>
-      <label>Automatické číslování verze
+      <label><span>Automatické číslování verze</span>
         <select name="version_bump" id="pubVersionBump">{bump_opts}</select>
       </label>
-      <label>Rok publikace (<code>year</code>)
+      <label><span>Rok publikace (<code>year</code>)</span>
         <input type="text" name="pub_year" id="pubYear" value="{html.escape(hdr['year'])}" placeholder="2026">
       </label>
-      <label>Vydavatel do citace BibTeX (<code>publisher</code>)
+      <label><span>Vydavatel do citace BibTeX (<code>publisher</code>)</span>
         <input type="text" name="pub_publisher" id="pubPublisher" value="{html.escape(hdr['publisher'])}" placeholder="Zenodo">
       </label>
-      <label>BibTeX citační klíč (<code>@dataset{{klíč,...}}</code>)
+      <label><span>BibTeX citační klíč (<code>@dataset{{klíč,...}}</code>)</span>
         <input type="text" name="pub_bibtex_key" id="pubBibtexKey" value="{html.escape(hdr['bibtex_key'])}" placeholder="richter_2026_icaros48">
       </label>
-      <label>Klíčová slova (oddělená čárkou)
+      <label><span>Klíčová slova (oddělená čárkou)</span>
         <input type="text" name="pub_keywords" id="pubKeywords" value="{html.escape(hdr['keywords'])}" placeholder="SCTEST217, K217, optical fiber, FAIR">
       </label>
     </div>
-    <label style="margin-top:8px;">Publikační abstrakt / popis pro lokální Zenodo Sandbox (volitelné)
+    <label style="margin-top:8px;"><span>Publikační abstrakt / popis pro lokální Zenodo Sandbox (volitelné)</span>
       <textarea name="pub_description" id="pubDescription" rows="2" placeholder="Stručný anglický popis datasetu, metodiky a obsahu balíčku...">{html.escape(hdr['description'])}</textarea>
     </label>
     """
@@ -407,8 +407,8 @@ def render_project_header_card(
     badge_cls = "badge-COMPLETED" if has_saved else "badge-QUEUED"
 
     return f"""
-    <details class="card" style="border-left:4px solid #6366f1;margin-top:1rem;">
-      <summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-weight:700;color:#1e1b4b;">
+    <details id="projHeaderDetails" class="card" style="border-left:4px solid #6366f1;margin-top:1rem;">
+      <summary id="projHeaderSummary" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-weight:700;color:#1e1b4b;">
         <span>📋 Hlavička projektu &amp; Publikační metadata (Lokální Zenodo DOI / RO-Crate / BibTeX)
           <span class="badge {badge_cls}" style="margin-left:6px;">{badge_txt}</span>
         </span>
@@ -488,7 +488,7 @@ def list_project_jupyter_notebooks(project_id: str) -> List[Dict[str, Any]]:
 
 
 def list_project_kadi_records(project_id: str, kadi_pat: Optional[str] = None) -> Dict[str, List[Dict[str, Any]]]:
-    """Načte záznamy projektu rozdělené podle vrstev gold / silver / bronze."""
+    """Načte záznamy projektu rozdělené podle vrstev gold / silver / bronze (z kolekcí i tagů)."""
     out: Dict[str, List[Dict[str, Any]]] = {"gold": [], "silver": [], "bronze": []}
     if not project_id:
         return out
@@ -496,11 +496,47 @@ def list_project_kadi_records(project_id: str, kadi_pat: Optional[str] = None) -
         from sctest217.sdk.client import TestbedClient
 
         tb = TestbedClient(project_id=project_id, kadi_pat=kadi_pat) if kadi_pat else TestbedClient(project_id=project_id)
+        hdrs = tb._headers()
+        host = tb.kadi.host
         for layer in ("gold", "silver", "bronze"):
+            seen: Dict[str, Dict[str, Any]] = {}
+            # 1. Primárně načti všechny záznamy přímo z medailonové kolekce (např. proj-icaros48-03-gold)
             try:
-                out[layer] = tb.list_records(layer=layer, per_page=50)
+                col_ident = tb.collection_id(layer)
+                rc = requests.get(
+                    f"{host}/api/collections/identifier/{col_ident}",
+                    headers=hdrs,
+                    timeout=8,
+                )
+                if rc.ok:
+                    cid = rc.json().get("id")
+                    rr = requests.get(
+                        f"{host}/api/collections/{cid}/records?per_page=100",
+                        headers=hdrs,
+                        timeout=10,
+                    )
+                    if rr.ok:
+                        for item in rr.json().get("items") or []:
+                            ident = str(item.get("identifier") or "")
+                            if ident:
+                                seen[ident] = {
+                                    "id": item.get("id"),
+                                    "identifier": ident,
+                                    "title": item.get("title", ""),
+                                    "type": item.get("type", ""),
+                                    "tags": item.get("tags", []),
+                                }
             except Exception:
-                out[layer] = []
+                pass
+            # 2. Doplň případné záznamy označené tagy project:<slug> + <layer> mimo kolekci
+            try:
+                for item in tb.list_records(layer=layer, per_page=100):
+                    ident = str(item.get("identifier") or "")
+                    if ident and ident not in seen:
+                        seen[ident] = item
+            except Exception:
+                pass
+            out[layer] = list(seen.values())
     except Exception:
         pass
     return out
@@ -951,7 +987,7 @@ def render_publish_page(
         bundled_div = f'<div style="font-size:0.8rem;color:#475569;margin-top:4px;">Zabalený obsah: {bundled_list}</div>' if bundled_list else ""
 
         result_banner = f"""
-        <div class="card" style="border-left:5px solid #059669;background:#f0fdf4;">
+        <div id="pubResultBanner" class="card" style="border-left:5px solid #059669;background:#f0fdf4;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
             <div>
               <span class="badge badge-COMPLETED">PUBLIKOVÁNO V LOKÁLNÍM ZENODO · TESTOVACÍ DOI PŘIDĚLENO</span>
@@ -995,7 +1031,10 @@ def render_publish_page(
         "silver": ("#e0f2fe", "#075985", "🥈 silver"),
         "bronze": ("#fef3c7", "#92400e", "🥉 bronze"),
     }
-    gold_exists = bool(kadi_records_by_layer.get("gold"))
+    gold_cnt = len(kadi_records_by_layer.get("gold") or [])
+    silver_cnt = len(kadi_records_by_layer.get("silver") or [])
+    bronze_cnt = len(kadi_records_by_layer.get("bronze") or [])
+    gold_exists = gold_cnt > 0
     for lyr in ("gold", "silver", "bronze"):
         bg, fg, lbl = badge_styles[lyr]
         for rec in kadi_records_by_layer.get(lyr) or []:
@@ -1003,15 +1042,25 @@ def render_publish_page(
             ttl = html.escape(str(rec.get("title", ""))[:52])
             checked = " checked" if (lyr == "gold" and gold_exists) else ""
             rec_boxes.append(
-                f'<label style="flex-direction:row;align-items:center;font-weight:500;font-size:0.83rem;gap:6px;padding:4px 6px;border-radius:5px;background:#f8fafc;">'
+                f'<label style="flex-direction:row;align-items:center;font-weight:500;font-size:0.83rem;gap:6px;padding:5px 8px;border-radius:5px;background:#f8fafc;border:1px solid #e2e8f0;">'
                 f'<input type="checkbox" name="kadi_records" value="{rid}" data-rec-layer="{lyr}"{checked}>'
                 f'<span class="badge" style="background:{bg};color:{fg};">{lbl}</span>'
                 f'<code>{rid}</code> <span style="color:#334155;">{ttl}</span></label>'
             )
+    empty_layers_note = ""
+    missing_layers = [lbl for cnt, lbl in ((gold_cnt, "03-gold"), (silver_cnt, "02-silver")) if cnt == 0]
+    if missing_layers and rec_boxes:
+        empty_layers_note = (
+            f'<div style="font-size:0.79rem;color:#64748b;margin-top:5px;">'
+            f'ℹ️ Vrstva {", ".join(f"<code>{m}</code>" for m in missing_layers)} zatím v Kadi4Mat neobsahuje žádný záznam '
+            f'(výsledky do ní uložíš z Jupyter notebooku se <code>SAVE_TO_KADI = True</code> nebo z detailu projektu).'
+            f'</div>'
+        )
     kadi_html = (
-        '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));max-height:210px;overflow:auto;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">'
+        '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));max-height:220px;overflow-y:auto;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">'
         + "".join(rec_boxes)
         + "</div>"
+        + empty_layers_note
         if rec_boxes
         else '<div style="font-size:0.84rem;color:#64748b;padding:8px;border:1px dashed #cbd5e1;border-radius:6px;">V Kadi4Mat zatím nejsou záznamy pro tento projekt (nebo není synchronizován PAT token).</div>'
     )
@@ -1022,12 +1071,12 @@ def render_publish_page(
         nb_name = html.escape(str(nb["name"]))
         sz = f" ({nb['size_kb']} kB)" if nb.get("size_kb") else ""
         nb_boxes.append(
-            f'<label style="flex-direction:row;align-items:center;font-weight:500;font-size:0.83rem;gap:6px;padding:4px 6px;border-radius:5px;background:#f8fafc;">'
+            f'<label style="flex-direction:row;align-items:center;font-weight:500;font-size:0.83rem;gap:6px;padding:5px 8px;border-radius:5px;background:#f8fafc;border:1px solid #e2e8f0;word-break:break-word;">'
             f'<input type="checkbox" name="notebooks" value="{nb_name}" class="nb-chk">'
-            f'📓 <code>{nb_name}</code><span style="color:#64748b;font-size:0.78rem;">{html.escape(sz)}</span></label>'
+            f'<span>📓 <code>{nb_name}</code><span style="color:#64748b;font-size:0.78rem;">{html.escape(sz)}</span></span></label>'
         )
     nb_html = (
-        '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));max-height:190px;overflow:auto;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">'
+        '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr));max-height:210px;overflow-y:auto;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">'
         + "".join(nb_boxes)
         + "</div>"
         if nb_boxes
@@ -1104,8 +1153,8 @@ def render_publish_page(
             </label>
           </div>
 
-          <details style="margin-top:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;">
-            <summary style="cursor:pointer;font-weight:600;font-size:0.84rem;color:#0f4c4a;">👁️ Živý náhled generovaného BibTeX &amp; Data / Code Availability Statement</summary>
+          <details id="liveBibDetails" style="margin-top:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;">
+            <summary id="liveBibSummary" style="cursor:pointer;font-weight:600;font-size:0.84rem;color:#0f4c4a;">👁️ Živý náhled generovaného BibTeX &amp; Data / Code Availability Statement</summary>
             <pre id="liveBibPreview" style="background:#0f172a;color:#e2e8f0;padding:0.8rem;border-radius:6px;font-size:0.8rem;margin:8px 0 0;overflow-x:auto;"></pre>
           </details>
         </fieldset>
@@ -1113,58 +1162,59 @@ def render_publish_page(
         <fieldset>
           <legend><span class="step-num">2</span> Obsah balíčku RO-Crate 1.1 (Data z Kadi4Mat · Celé notebooky · Kód z GitHubu/Forgejo)</legend>
 
-          <div style="margin-bottom:12px;">
+          <div id="secKadiDatasets" style="margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;flex-wrap:wrap;gap:6px;">
               <b style="font-size:0.86rem;color:#1e293b;">📦 A) Datové sady z Kadi4Mat (<code>datasets/&lt;record_id&gt;/</code>):</b>
-              <div style="display:flex;gap:6px;">
-                <button type="button" class="small secondary" onclick="toggleLayerChecks('gold', true)">Vybrat Gold</button>
-                <button type="button" class="small secondary" onclick="toggleLayerChecks('silver', true)">Vybrat Silver</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="small secondary" onclick="toggleLayerChecks('gold', true)" {'disabled title="Ve vrstvě 03-gold zatím není žádný záznam"' if gold_cnt == 0 else ''}>🥇 Vybrat Gold ({gold_cnt})</button>
+                <button type="button" class="small secondary" onclick="toggleLayerChecks('silver', true)" {'disabled title="Ve vrstvě 02-silver zatím není žádný záznam"' if silver_cnt == 0 else ''}>🥈 Vybrat Silver ({silver_cnt})</button>
+                <button type="button" class="small secondary" onclick="toggleLayerChecks('bronze', true)" {'disabled title="Ve vrstvě 01-bronze zatím není žádný záznam"' if bronze_cnt == 0 else ''}>🥉 Vybrat Bronze ({bronze_cnt})</button>
                 <button type="button" class="small secondary" onclick="toggleLayerChecks('', false)">Zrušit výběr dat</button>
               </div>
             </div>
             {kadi_html}
           </div>
 
-          <div style="margin-bottom:12px;">
+          <div id="secNotebooks" style="margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;flex-wrap:wrap;gap:6px;">
               <b style="font-size:0.86rem;color:#1e293b;">🔬 B) Výsledky a celé Jupyter notebooky z CT 315 (<code>notebooks/*.ipynb</code>):</b>
               <div style="display:flex;gap:6px;">
-                <button type="button" class="small secondary" onclick="document.querySelectorAll('.nb-chk').forEach(c=>c.checked=true)">Vybrat všechny notebooky</button>
+                <button type="button" class="small secondary" onclick="document.querySelectorAll('.nb-chk').forEach(c=>c.checked=true)">Vybrat všechny notebooky ({len(notebooks)})</button>
                 <button type="button" class="small secondary" onclick="document.querySelectorAll('.nb-chk').forEach(c=>c.checked=false)">Zrušit výběr</button>
               </div>
             </div>
             {nb_html}
             <label style="flex-direction:row;align-items:center;font-weight:500;margin-top:6px;font-size:0.83rem;">
               <input type="checkbox" name="export_notebooks_html" value="1" checked>
-              Automaticky vyrenderovat a přiložit i čitelné <code>.html</code> reporty vybraných notebooků (<code>nbconvert</code>)
+              <span>Automaticky vyrenderovat a přiložit i čitelné <code>.html</code> reporty vybraných notebooků (<code>nbconvert</code>)</span>
             </label>
           </div>
 
-          <div style="margin-bottom:12px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
+          <div id="secGitRepo" style="margin-bottom:12px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
             <label style="flex-direction:row;align-items:center;font-weight:700;font-size:0.86rem;color:#1e293b;margin-bottom:8px;">
               <input type="checkbox" name="include_git_code" id="incGitCode" value="1" {"checked" if (hdr["upload_type"] in ("software", "combined") and hdr["repo_url"]) else ""} onchange="updateLiveCitationPreview();">
-              🐙 C) Automaticky stáhnout a zabalit celý repozitář z GitHubu / Forgejo (<code>code/&lt;repo&gt;-&lt;sha&gt;.zip</code> + <code>GIT_PROVENANCE.json</code>)
+              <span>🐙 C) Automaticky stáhnout a zabalit celý repozitář z GitHubu / Forgejo (<code>code/&lt;repo&gt;-&lt;sha&gt;.zip</code> + <code>GIT_PROVENANCE.json</code>)</span>
             </label>
             <div class="grid">
-              <label>URL Git repozitáře (GitHub.com / Forgejo / GitLab)
+              <label><span>URL Git repozitáře (GitHub.com / Forgejo / GitLab)</span>
                 <input type="text" name="git_repo_url" id="pubRepoUrl" value="{html.escape(hdr['repo_url'])}"
                        placeholder="např. https://github.com/martinrichtersupervag/{html.escape(pid or 'icaros48')}.git"
                        oninput="updateLiveCitationPreview();">
               </label>
-              <label>Větev, release tag nebo commit SHA
+              <label><span>Větev, release tag nebo commit SHA</span>
                 <input type="text" name="git_repo_ref" value="{html.escape(hdr['repo_ref'])}" placeholder="main / devel / v1.0.0">
               </label>
             </div>
           </div>
 
-          <div>
-            <label>📎 D) Volitelně přiložit další lokální soubory z počítače (např. PDF reporty, tabulky, vlastní .zip)
+          <div id="secExtraFiles">
+            <label><span>📎 D) Volitelně přiložit další lokální soubory z počítače (např. PDF reporty, tabulky, vlastní .zip)</span>
               <input type="file" name="extra_files" multiple>
             </label>
           </div>
         </fieldset>
 
-        <fieldset style="background:#f0fdfa;border-color:#5eead4;">
+        <fieldset id="secPublishActions" style="background:#f0fdfa;border-color:#5eead4;">
           <legend><span class="step-num">3</span> Elektronické zabalení (SHA-256 + RO-Crate 1.1 + CITATION.bib/.cff) a publikace</legend>
           <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
             <button type="submit" name="action" value="publish_zenodo" {'disabled' if not pid else ''}>
@@ -1193,6 +1243,10 @@ def render_publish_page(
       document.querySelectorAll('input[name="kadi_records"]').forEach(chk => {{
         if (!layer || chk.getAttribute('data-rec-layer') === layer) chk.checked = state;
       }});
+      if (state && layer) {{
+        const sel = document.getElementById('pubLayerSelect');
+        if (sel) sel.value = layer.toUpperCase();
+      }}
     }}
     function onExportPresetChange(val) {{
       const ut = (val || 'dataset|CC-BY-4.0').split('|')[0];

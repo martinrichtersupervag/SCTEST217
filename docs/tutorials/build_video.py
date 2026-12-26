@@ -351,10 +351,22 @@ def _resolve_kadi_url(
         "kadi_url": os.environ.get("SCTEST217_KADI_HOST", spec.get("kadi_url", "http://192.168.0.240")).rstrip("/"),
         "jupyter_url": os.environ.get("SCTEST217_JUPYTER_URL", spec.get("jupyter_url", "http://192.168.0.244:8888")).rstrip("/"),
         "grafana_url": os.environ.get("SCTEST217_GRAFANA_URL", spec.get("grafana_url", "http://192.168.0.242:3000")).rstrip("/"),
+        "zenodo_url": os.environ.get("SCTEST217_ZENODO_URL", spec.get("zenodo_url", "http://192.168.0.240:8095")).rstrip("/"),
     }
     url = url_template
     for k, v in vars_map.items():
         url = url.replace("{{" + k + "}}", v).replace("{{ " + k + " }}", v)
+
+    pub_proj = scene.get("latest_pub_project")
+    if pub_proj:
+        import re as _re
+        try:
+            html_txt = urllib.request.urlopen(f"{vars_map['core_url']}/publish?project={pub_proj}", timeout=5).read().decode("utf-8", errors="ignore")
+            m = _re.search(rf"/publish\?project={_re.escape(str(pub_proj))}&(?:amp;)?pub_id=(\d+)", html_txt)
+            if m:
+                url = f"{vars_map['core_url']}/publish?project={pub_proj}&pub_id={m.group(1)}"
+        except Exception as exc:
+            print(f"VAROVÁNÍ: Nelze najít poslední publikaci projektu {pub_proj}: {exc}", flush=True)
 
     pat = os.environ.get("KADI_PAT", "").strip()
     if pat:

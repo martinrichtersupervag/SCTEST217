@@ -284,7 +284,7 @@ def render_shell(
         </div>
       </div>
 
-      <div class="dd">
+      <div class="dd" id="navPublishMenu">
         <button type="button">Publikace ▾</button>
         <div class="dd-menu">
           <a href="/publish" data-active-proj-href="/publish">🚀 Publikovat do lokálního Zenodo &amp; Export RO-Crate</a>
