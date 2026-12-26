@@ -1,13 +1,19 @@
 WEBVTT
 
-00:00:00.400 --> 00:00:14.560
-V šesté lekci si ukážeme, jak ověřený dataset z vrstvy Gold zveřejnit do Zenodo a jak získaný odkaz správně citovat ve vědeckém článku. Vše si bezpečně vyzkoušíme nad naší lokální testovací instancí Zenodo Sandbox.
+00:00:00.400 --> 00:00:25.888
+V šesté lekci si ukážeme automatizovanou publikaci výsledků a export balíčků RO-Crate přímo ve webovém rozhraní SCTEST217. Publikační metadata, jako jsou autoři, afiliace, výchozí typ exportu s FAIR licencí, GitHub repozitář a citační klíč, zadáváte už při založení projektu do jeho hlavičky. V pravém horním rohu pak jen zkontrolujete aktivní projekt a otevřete menu Publikace.
 
-00:00:16.960 --> 00:00:37.768
-Zabalíme finální soubory, metadata i kontrolní součty SHA-256 do standardu RO-Crate 1.1 a odešleme je do Zenodo pomocí metody publish_to_zenodo. Před ostrou publikací na zenodo.org vždy nejdříve ověříme název, autory, licenci a popis verze v naší lokální testovací instanci.
+00:00:28.288 --> 00:00:56.776
+Průvodce publikací automaticky převezme všechny hodnoty z hlavičky aktivního projektu. Typ exportu je zde přímo spojen s odpovídající FAIR licencí, například CC-BY-4.0 pro data, MIT pro zdrojový kód nebo duální licencí pro kompletní balíček, a verze se po každém exportu automaticky navýší. Rozbalením živého náhledu si ještě před odesláním zkontrolujete přesný tvar citace BibTeX i věty Data a Code Availability Statement do článku.
 
-00:00:40.168 --> 00:01:00.664
-V lokálním Zenodo Sandboxu vidíme zveřejněný záznam, přiložený archiv RO-Crate a přidělené testovací DOI, například ve tvaru 10.5072/zenodo.k217. Když je vše v pořádku, stejným postupem publikujeme ostrou verzi na zenodo.org a získáme trvalé, neměnné DOI pro recenzi i finální článek.
+00:00:59.176 --> 00:01:28.096
+Ve druhém kroku volíte, co se elektronicky zabalí. V sekci A jedním tlačítkem vyberete ověřené datové sady z vrstvy Gold, případně Silver či Bronze. V sekci B připojíte vyhodnocené Jupyter notebooky včetně automatického převodu do čitelného HTML. Pomocné nebo pokusné pracovní soubory nepřikládejte; vyberte buď jen klíčové výsledkové notebooky pro kapitolu Results a Conclusion, nebo celou čistou analytickou řadu dokládající postup výpočtu.
 
-00:01:03.064 --> 00:01:18.736
-V samotném článku uvedeme DOI na dvou místech: v sekci Data Availability Statement s krátkým odkazem na repozitář dat a v seznamu literatury jako plnou citaci včetně autorů, roku, názvu datasetu, verze, vydavatele Zenodo a klikatelného odkazu doi.org.
+00:01:30.496 --> 00:02:01.408
+Pokud článek popisuje vlastní algoritmus, měřicí skripty nebo testbed, zaškrtněte v sekci C stažení repozitáře z GitHubu či Forgejo. Systém automaticky zamrazí přesný identifikátor commitu a přibalí čistý kód. V sekci D můžete z počítače připojit doplňkové soubory, například finální PDF reporty nebo kalibrační protokoly. V kroku 3 pak balíček buď rovnou publikujete nanečisto do lokálního Zenodo Sandboxu, nebo jej stáhnete na disk jako kryptograficky ověřený archiv RO-Crate.
+
+00:02:03.808 --> 00:02:31.816
+Po testovací publikaci se v horním zeleném panelu i v tabulce historie zobrazí přidělené testovací DOI, otisk SHA-256, tlačítko pro stažení archivu RO-Crate a hotové citace ke zkopírování. Před ostrým zveřejněním na veřejném zenodo.org, kde už vydané DOI nelze smazat, si zde i přímo v lokálním Zenodo Sandboxu vždy zkontrolujte jména autorů, verzi, licenci, úplnost přiložených souborů a správnost vygenerovaného záznamu BibTeX.
+
+00:02:34.216 --> 00:02:49.216
+Kliknutím na odkaz Otevřít v lokálním Zenodo Sandboxu nakonec ověříte, že testovací server přijal celý balíček RO-Crate se správnou velikostí a stavem done. Teprve po této kontrole nahrajete stažený ověřený archiv na ostré veřejné Zenodo.
