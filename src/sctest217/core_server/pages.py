@@ -263,7 +263,11 @@ def render_project_detail_page(
             continue
         if f_5g and str(r.get("network_5g_profile") or "") != f_5g:
             continue
-        if f_verdict and str(r.get("compliance_verdict") or "") != f_verdict:
+        rv = str(r.get("compliance_verdict") or "")
+        if f_verdict == "__NONE__":
+            if rv:
+                continue
+        elif f_verdict and rv != f_verdict:
             continue
         filtered.append(r)
 
@@ -271,6 +275,10 @@ def render_project_detail_page(
     pass_cnt = sum(1 for r, _ in enriched if r.get("compliance_verdict") == "PASS")
     warn_cnt = sum(1 for r, _ in enriched if r.get("compliance_verdict") == "WARN")
     fail_cnt = sum(1 for r, _ in enriched if r.get("compliance_verdict") == "FAIL")
+    no_verdict_cnt = len(enriched) - (pass_cnt + warn_cnt + fail_cnt)
+    exec_failed_cnt = sum(1 for r, _ in enriched if r.get("state") == "FAILED")
+    exec_ok_cnt = sum(1 for r, _ in enriched if r.get("state") == "COMPLETED")
+    exec_other_cnt = len(enriched) - exec_ok_cnt - exec_failed_cnt
     tot_hrs = round(sum(int(r.get("duration_planned_s") or 0) for r, _ in enriched if r.get("state") == "COMPLETED") / 3600.0, 2)
     avgs = [m["avg_latency_ms"] for _, m in enriched if m["avg_latency_ms"] is not None]
     p99s = [m["p99_latency_ms"] for _, m in enriched if m["p99_latency_ms"] is not None]
@@ -311,7 +319,13 @@ def render_project_detail_page(
     )
     vd_opts = "".join(
         f'<option value="{k}"{" selected" if k == f_verdict else ""}>{lbl}</option>'
-        for k, lbl in [("", "Všechny verdikty"), ("PASS", "PASS"), ("WARN", "WARN"), ("FAIL", "FAIL")]
+        for k, lbl in [
+            ("", "Všechny verdikty"),
+            ("PASS", "PASS"),
+            ("WARN", "WARN"),
+            ("FAIL", "FAIL"),
+            ("__NONE__", "Bez verdiktu (chyba / běží)"),
+        ]
     )
 
     is_testbed = str(project.get("profile") or "external_rdm").strip().lower() == "ansible_testbed"
@@ -342,11 +356,22 @@ def render_project_detail_page(
       </div>
     </div>
     """
+    runs_sub_parts = [f"dokončeno: {exec_ok_cnt}"]
+    if exec_failed_cnt:
+        runs_sub_parts.append(f"chyba: {exec_failed_cnt}")
+    if exec_other_cnt:
+        runs_sub_parts.append(f"jiné: {exec_other_cnt}")
+    runs_sub = " · ".join(runs_sub_parts)
+    verdict_sub = (
+        f"bez verdiktu: {no_verdict_cnt} (celkem {len(enriched)})"
+        if no_verdict_cnt
+        else "compliance verdikty"
+    )
     testbed_section_html = (
         f"""
     <div class="kpi-grid" style="margin-top:1rem;">
-      <div class="kpi"><div class="kpi-label">Počet běhů</div><div class="kpi-val">{len(enriched)}</div><div class="kpi-sub">celkem v repu: {len(proj_runs)}</div></div>
-      <div class="kpi"><div class="kpi-label">PASS / WARN / FAIL</div><div class="kpi-val"><span style="color:#166534;">{pass_cnt}</span> / <span style="color:#854d0e;">{warn_cnt}</span> / <span style="color:#991b1b;">{fail_cnt}</span></div><div class="kpi-sub">compliance verdikty</div></div>
+      <div class="kpi"><div class="kpi-label">Počet běhů</div><div class="kpi-val">{len(enriched)}</div><div class="kpi-sub">{runs_sub}</div></div>
+      <div class="kpi"><div class="kpi-label">PASS / WARN / FAIL</div><div class="kpi-val"><span style="color:#166534;">{pass_cnt}</span> / <span style="color:#854d0e;">{warn_cnt}</span> / <span style="color:#991b1b;">{fail_cnt}</span></div><div class="kpi-sub">{verdict_sub}</div></div>
       <div class="kpi"><div class="kpi-label">Celkem změřeno</div><div class="kpi-val">{tot_hrs} h</div><div class="kpi-sub">dokončené běhy</div></div>
       <div class="kpi"><div class="kpi-label">Latence avg / max P99</div><div class="kpi-val" style="font-size:1.15rem;">{avg_disp} / {p99_disp}</div><div class="kpi-sub">napříč filtrem</div></div>
       <div class="kpi"><div class="kpi-label">RTPS úniky celkem</div><div class="kpi-val" style="color:{'#166534' if leaks == 0 else '#991b1b'};">{leaks}</div><div class="kpi-sub">invariant = 0</div></div>
