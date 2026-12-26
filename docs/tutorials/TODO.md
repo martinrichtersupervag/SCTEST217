@@ -1,5 +1,7 @@
 # TODO – Aktualizace a doplnění video tutoriálů (`docs/tutorials/`)
 
+Kompletní zadání a didaktická koncepce (7 pilířů): viz [../../README_TUTORIALS.MD](../../README_TUTORIALS.MD) a `.agents/skills/tutorials-and-publications/SKILL.md`.
+
 Poznámky ze stavu k **2026-12-26**:
 
 1. **Přegenerovat zastaralá videa (`.mp4` + `.vtt`):**
