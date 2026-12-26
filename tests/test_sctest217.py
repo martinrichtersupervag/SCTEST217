@@ -278,3 +278,93 @@ def test_web_ui_publish_header_git_bundle_and_zenodo_doi(tmp_path: Path) -> None
     finally:
         z_srv.shutdown()
         c_srv.shutdown()
+
+
+def test_project_transfer_bundle_export_url_download_and_import(tmp_path: Path) -> None:
+    from http.server import BaseHTTPRequestHandler
+    import requests
+    from sctest217.kadi.transfer import (
+        download_bundle_from_url,
+        export_project_bundle,
+        import_project_bundle,
+        verify_bundle_zip,
+    )
+
+    src_reg = ProjectRegistry(tmp_path / "src.sqlite3")
+    proj = src_reg.upsert_project(
+        project_id="icaros48",
+        title="Icaros48 – Teplotní odezva",
+        profile="external_rdm",
+        metadata={"authors": "Richter, Martin", "version": "1.2", "bibtex_key": "richter_2026_icaros48"},
+    )
+    bundle_zip = tmp_path / "icaros48_transfer.zip"
+    exp = export_project_bundle(
+        project=proj,
+        output_zip=bundle_zip,
+        kadi_pat="",
+        include_notebooks=False,
+    )
+    assert exp["archive_size"] > 0
+    assert bundle_zip.is_file()
+    man = verify_bundle_zip(bundle_zip)
+    assert man["project"]["project_id"] == "icaros48"
+    assert man["project"]["metadata"]["bibtex_key"] == "richter_2026_icaros48"
+
+    # Malý HTTP server simulující přímý odkaz na .zip i HTML stránku Úschovna.cz
+    zip_bytes = bundle_zip.read_bytes()
+
+    class MockDlHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path.endswith(".zip"):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(len(zip_bytes)))
+                self.end_headers()
+                self.wfile.write(zip_bytes)
+            else:
+                body = b"<!DOCTYPE html><html><body>Uschovna landing page</body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        def log_message(self, format, *args) -> None:
+            return
+
+    dl_srv = HTTPServer(("127.0.0.1", 0), MockDlHandler)
+    dl_port = dl_srv.server_address[1]
+    threading.Thread(target=dl_srv.serve_forever, daemon=True).start()
+
+    dst_reg = ProjectRegistry(tmp_path / "dst.sqlite3")
+    c_srv = HTTPServer(("127.0.0.1", 0), make_core_handler(dst_reg))
+    c_port = c_srv.server_address[1]
+    threading.Thread(target=c_srv.serve_forever, daemon=True).start()
+
+    try:
+        # 1. HTML stránka musí skončit srozumitelnou chybou
+        with pytest.raises(ValueError, match="HTML"):
+            download_bundle_from_url(f"http://127.0.0.1:{dl_port}/zasilka/ABC", tmp_path / "bad.zip")
+
+        # 2. Přímý .zip odkaz se stáhne a naimportuje pod novým ID 'icaros48-copy'
+        dl_path = download_bundle_from_url(f"http://127.0.0.1:{dl_port}/icaros48_transfer.zip", tmp_path / "ok.zip")
+        res = import_project_bundle(
+            bundle_zip=dl_path,
+            registry=dst_reg,
+            target_project_id="icaros48-copy",
+            kadi_pat="",
+            restore_notebooks=False,
+        )
+        assert res["project_id"] == "icaros48-copy"
+        imp_proj = dst_reg.get_project("icaros48-copy")
+        assert imp_proj is not None
+        assert imp_proj["metadata"]["bibtex_key"] == "richter_2026_icaros48"
+
+        # 3. Kontrola Web UI stránky /transfer a položky v menu Projekty
+        r_ui = requests.get(f"http://127.0.0.1:{c_port}/transfer", timeout=10)
+        assert r_ui.status_code == 200
+        assert "Přenos &amp; migrace celého projektu" in r_ui.text
+        assert "Úschovna.cz" in r_ui.text
+    finally:
+        dl_srv.shutdown()
+        c_srv.shutdown()

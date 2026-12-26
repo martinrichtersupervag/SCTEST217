@@ -44,6 +44,7 @@ from sctest217.core_server.rdm_pages import (
     render_new_project_page,
     render_upload_dataset_page,
 )
+from sctest217.core_server.transfer_pages import render_transfer_page
 from sctest217.core_server.tutorials import (
     render_tutorial_detail,
     render_tutorials_index,
@@ -385,6 +386,60 @@ def make_core_handler(
                 )
                 return
 
+            if self.path == "/transfer" or self.path.startswith("/transfer?"):
+                q = parse_qs(urlparse(self.path).query)
+                msg = (q.get("msg") or [""])[0].strip()
+                req_pid = (q.get("project") or [""])[0].strip()
+                all_projects = registry.list_projects()
+                all_users = registry.list_users()
+
+                cookie_pid = ""
+                raw_cookie = self.headers.get("Cookie", "")
+                for chunk in raw_cookie.split(";"):
+                    k_v = chunk.strip().split("=", 1)
+                    if len(k_v) == 2 and k_v[0].strip() == "sctest_project":
+                        cookie_pid = unquote(k_v[1].strip())
+                        break
+
+                eff_pid = req_pid or cookie_pid
+                sel_proj = registry.get_project(eff_pid) if eff_pid else None
+                if not sel_proj and all_projects:
+                    sel_proj = all_projects[0]
+                sel_pid = str(sel_proj["project_id"]) if sel_proj else ""
+                active_pat = next((u.get("kadi_pat") for u in all_users if u.get("kadi_pat")), None)
+
+                kadi_counts = {"00-notebooks": 0, "01-bronze": 0, "02-silver": 0, "03-gold": 0}
+                if sel_pid:
+                    by_l = list_project_kadi_records(sel_pid, kadi_pat=active_pat)
+                    kadi_counts["01-bronze"] = len(by_l.get("bronze") or [])
+                    kadi_counts["02-silver"] = len(by_l.get("silver") or [])
+                    kadi_counts["03-gold"] = len(by_l.get("gold") or [])
+                    try:
+                        import requests as _req
+                        host = settings.kadi_host.rstrip("/")
+                        hdrs = {"Authorization": f"Bearer {active_pat}"} if active_pat else {}
+                        rc = _req.get(f"{host}/api/collections/identifier/proj-{sel_pid}-00-notebooks", headers=hdrs, timeout=5)
+                        if rc.ok:
+                            rr = _req.get(f"{host}/api/collections/{rc.json()['id']}/records?per_page=100", headers=hdrs, timeout=5)
+                            if rr.ok:
+                                kadi_counts["00-notebooks"] = len(rr.json().get("items") or [])
+                    except Exception:
+                        pass
+                nb_count = len(list_project_jupyter_notebooks(sel_pid)) if sel_pid else 0
+
+                self._send_html(
+                    200,
+                    render_transfer_page(
+                        selected_project=sel_proj,
+                        projects=all_projects,
+                        users=all_users,
+                        kadi_counts=kadi_counts,
+                        notebooks_count=nb_count,
+                        toast_message=msg,
+                    ),
+                )
+                return
+
             if self.path.startswith("/publish/download/"):
                 raw_id = urlparse(self.path).path[len("/publish/download/") :].strip("/")
                 if not raw_id.isdigit():
@@ -583,6 +638,134 @@ def make_core_handler(
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
             raw_bytes = self.rfile.read(length) if length > 0 else b""
+
+            if self.path == "/ui/transfer/export":
+                form = parse_qs(raw_bytes.decode("utf-8", errors="replace"))
+                pid = ((form.get("project_id") or [""])[0] or "").strip()
+                proj = registry.get_project(pid)
+                if not proj:
+                    self._send_redirect("/transfer?msg=" + quote("Vyber platný projekt k exportu."))
+                    return
+                layers = [x.strip() for x in (form.get("layers") or []) if x.strip()] or ["00-notebooks", "01-bronze", "02-silver", "03-gold"]
+                inc_nbs = bool(form.get("include_notebooks"))
+                active_pat = next((u.get("kadi_pat") for u in registry.list_users() if u.get("kadi_pat")), None)
+                try:
+                    import tempfile
+                    from sctest217.kadi.transfer import export_project_bundle
+
+                    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+                    with tempfile.TemporaryDirectory(prefix="sctest_exp_") as td:
+                        out_zip = Path(td) / f"{pid}_transfer_{ts}.zip"
+                        info = export_project_bundle(
+                            project=proj,
+                            output_zip=out_zip,
+                            kadi_host=settings.kadi_host,
+                            kadi_pat=active_pat or settings.kadi_pat,
+                            layers=layers,
+                            include_notebooks=inc_nbs,
+                        )
+                        data_b = out_zip.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Disposition", f'attachment; filename="{info["archive_name"]}"')
+                    self.send_header("Content-Length", str(len(data_b)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(data_b)
+                except Exception as exc:
+                    self._send_redirect(f"/transfer?project={quote(pid)}&msg=" + quote(f"Chyba exportu: {exc}"))
+                return
+
+            if self.path == "/ui/transfer/import":
+                import tempfile
+                from email import policy as _ep
+                from email.parser import BytesParser
+                from sctest217.kadi.transfer import download_bundle_from_url, import_project_bundle
+
+                ctype = self.headers.get("Content-Type", "")
+                fields: dict[str, list[str]] = {}
+                uploaded_zip: bytes | None = None
+                if "multipart/form-data" in ctype.lower():
+                    msg_obj = BytesParser(policy=_ep.default).parsebytes(
+                        f"Content-Type: {ctype}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8") + raw_bytes
+                    )
+                    for part in msg_obj.iter_parts():
+                        name = part.get_param("name", header="Content-Disposition")
+                        fname = part.get_filename()
+                        if not name:
+                            continue
+                        payload = part.get_payload(decode=True) or b""
+                        if fname and payload:
+                            uploaded_zip = payload
+                        else:
+                            fields.setdefault(name, []).append(payload.decode("utf-8", errors="replace"))
+                else:
+                    fields = parse_qs(raw_bytes.decode("utf-8", errors="replace"))
+
+                bundle_url = ((fields.get("bundle_url") or [""])[0] or "").strip()
+                target_pid = ((fields.get("target_project_id") or [""])[0] or "").strip() or None
+                restore_nbs = bool(fields.get("restore_notebooks"))
+                active_pat = next((u.get("kadi_pat") for u in registry.list_users() if u.get("kadi_pat")), None)
+
+                try:
+                    with tempfile.TemporaryDirectory(prefix="sctest_imp_ui_") as td:
+                        zpath = Path(td) / "incoming.zip"
+                        if uploaded_zip:
+                            zpath.write_bytes(uploaded_zip)
+                        elif bundle_url:
+                            download_bundle_from_url(bundle_url, zpath)
+                        else:
+                            raise ValueError("Zadej odkaz ke stažení (např. z Úschovna.cz) nebo nahraj .zip soubor.")
+
+                        res = import_project_bundle(
+                            bundle_zip=zpath,
+                            registry=registry,
+                            target_project_id=target_pid,
+                            kadi_host=settings.kadi_host,
+                            kadi_pat=active_pat or settings.kadi_pat,
+                            restore_notebooks=restore_nbs,
+                        )
+                    warn = f" (varování: {len(res['errors'])})" if res["errors"] else ""
+                    msg = (
+                        f"Projekt '{res['project_id']}' naimportován: "
+                        f"{res['records_imported']} záznamů, {res['files_imported']} souborů, "
+                        f"{res['links_imported']} vazeb, {res['notebooks_imported']} notebooků{warn}."
+                    )
+                    self._send_redirect(f"/projects/{quote(res['project_id'])}?msg=" + quote(msg))
+                except Exception as exc:
+                    self._send_redirect("/transfer?msg=" + quote(f"Chyba importu: {exc}"))
+                return
+
+            if self.path == "/ui/transfer/direct":
+                form = parse_qs(raw_bytes.decode("utf-8", errors="replace"))
+                pid = ((form.get("project_id") or [""])[0] or "").strip()
+                dst_host = ((form.get("dst_kadi_host") or [""])[0] or "").strip()
+                dst_pat = ((form.get("dst_kadi_pat") or [""])[0] or "").strip()
+                target_pid = ((form.get("target_project_id") or [""])[0] or "").strip() or None
+                proj = registry.get_project(pid)
+                if not proj or not dst_host or not dst_pat:
+                    self._send_redirect(f"/transfer?project={quote(pid)}&msg=" + quote("Vyplň projekt, URL cílového Kadi4Mat a PAT token."))
+                    return
+                active_pat = next((u.get("kadi_pat") for u in registry.list_users() if u.get("kadi_pat")), None)
+                try:
+                    from sctest217.kadi.transfer import direct_transfer_project
+
+                    res = direct_transfer_project(
+                        project=proj,
+                        src_kadi_host=settings.kadi_host,
+                        src_kadi_pat=active_pat or settings.kadi_pat,
+                        dst_kadi_host=dst_host,
+                        dst_kadi_pat=dst_pat,
+                        target_project_id=target_pid,
+                    )
+                    msg = (
+                        f"Online přenos '{pid}' -> {dst_host} dokončen: "
+                        f"{res['records_imported']} záznamů, {res['files_imported']} souborů, {res['links_imported']} vazeb."
+                    )
+                    self._send_redirect(f"/transfer?project={quote(pid)}&msg=" + quote(msg))
+                except Exception as exc:
+                    self._send_redirect(f"/transfer?project={quote(pid)}&msg=" + quote(f"Chyba online přenosu: {exc}"))
+                return
 
             if self.path == "/ui/publish":
                 ctype = self.headers.get("Content-Type", "")

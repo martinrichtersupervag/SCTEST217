@@ -347,6 +347,7 @@ def render_project_detail_page(
     action_buttons = (
         f'<a class="btn" href="/projects/{html.escape(pid)}/upload">📤 Nahrát externí data</a>'
         f'<a class="btn" style="background:#4f46e5;" href="/publish?project={html.escape(pid)}">🔖 Publikovat &amp; Export (Lokální Zenodo / RO-Crate)</a>'
+        f'<a class="btn secondary" href="/transfer?project={html.escape(pid)}">🔄 Přenos (.zip)</a>'
         + (f'<a class="btn grafana" href="/runs?project={html.escape(pid)}">🚀 Spustit nový test</a>' if is_testbed else "")
         + (
             f'<a class="btn secondary" href="/projects/{html.escape(pid)}?export=csv&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export CSV</a>'

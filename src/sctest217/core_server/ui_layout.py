@@ -268,6 +268,7 @@ def render_shell(
           {rdm_links}
           <div class="dd-sep"></div>
           <a href="/projects/new">➕ Registrovat nový projekt (RDM / Testbed)</a>
+          <a href="/transfer" data-active-proj-href="/transfer">🔄 Přenos projektu (Export / Import .zip)</a>
         </div>
       </div>
 
@@ -365,6 +366,8 @@ def render_shell(
       if (navigate && pid) {{
         if (window.location.pathname === '/publish') {{
           window.location.href = '/publish?project=' + encodeURIComponent(pid);
+        }} else if (window.location.pathname === '/transfer') {{
+          window.location.href = '/transfer?project=' + encodeURIComponent(pid);
         }} else if (window.location.pathname === '/runs') {{
           window.location.href = '/runs?project=' + encodeURIComponent(pid);
         }} else {{
@@ -413,8 +416,8 @@ def render_shell(
       }}
       highlightActiveProject(pid);
       updateActiveProjectMenuLinks(pid);
-      if (window.location.pathname === '/publish' && !qProj && pid && window.__sctestRenderedProject && window.__sctestRenderedProject !== pid) {{
-        window.location.replace('/publish?project=' + encodeURIComponent(pid) + window.location.hash);
+      if ((window.location.pathname === '/publish' || window.location.pathname === '/transfer') && !qProj && pid && window.__sctestRenderedProject && window.__sctestRenderedProject !== pid) {{
+        window.location.replace(window.location.pathname + '?project=' + encodeURIComponent(pid) + window.location.hash);
       }}
     }} catch (e) {{}}
   }})();
