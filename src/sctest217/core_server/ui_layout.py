@@ -208,6 +208,7 @@ def render_shell(
 
     rdm_links = ""
     testbed_links = ""
+    publish_links = ""
     proj_opts = ""
     if projects:
         for p in projects:
@@ -217,11 +218,13 @@ def render_shell(
             icon = "🚀" if is_tb else "📁"
             link_html = f'<a href="/projects/{pid}" data-proj-link="{pid}">{icon} {pid} – {pname}</a>'
             rdm_links += link_html
+            publish_links += f'<a href="/publish?project={pid}">🔖 {pid} – Publikovat / Export</a>'
             if is_tb:
                 testbed_links += link_html
             proj_opts += f'<option value="{pid}">{icon} {pid}</option>'
     else:
         rdm_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(zatím žádný projekt)</span>'
+        publish_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(zatím žádný projekt)</span>'
         proj_opts = '<option value="">(žádný projekt)</option>'
     if not testbed_links:
         testbed_links = '<span style="display:block;padding:6px 14px;font-size:0.82rem;color:#64748b;">(žádný testbed projekt)</span>'
@@ -281,6 +284,19 @@ def render_shell(
           <div class="dd-sep"></div>
           <a href="/compare">⚖️ Porovnání běhů vedle sebe</a>
           <a href="/runs/history">📜 Globální historie všech běhů</a>
+        </div>
+      </div>
+
+      <div class="dd">
+        <button type="button">Publikace ▾</button>
+        <div class="dd-menu">
+          <a href="/publish">🚀 Publikovat do Zenodo &amp; Export RO-Crate</a>
+          <a href="/publish#history">📜 Historie DOI publikací &amp; BibTeX citace</a>
+          <div class="dd-sep"></div>
+          <div class="dd-hdr">Publikovat konkrétní projekt</div>
+          {publish_links}
+          <div class="dd-sep"></div>
+          <a href="{zenodo_url}" target="_blank">↗ Zenodo Sandbox server (:8443)</a>
         </div>
       </div>
 

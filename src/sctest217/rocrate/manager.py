@@ -7,7 +7,7 @@ import json
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence, Tuple, Union
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -17,26 +17,48 @@ def _sha256_bytes(data: bytes) -> str:
 def build_rocrate_zip(
     project_id: str,
     title: str,
-    files: List[Path | str],
+    files: Sequence[Union[Path, str, Tuple[Union[Path, str], str]]],
     output_zip: Path | str,
     description: str = "",
     license_id: str = "CC-BY-4.0",
     extra_metadata: Dict[str, Any] | None = None,
+    version: str = "",
+    creators: List[Dict[str, str]] | None = None,
+    keywords: List[str] | None = None,
 ) -> Dict[str, Any]:
-    """Vytvoří přenositelný RO-Crate 1.1 .zip archiv se SHA-256 kontrolními součty."""
+    """Vytvoří přenositelný RO-Crate 1.1 .zip archiv se SHA-256 kontrolními součty.
+
+    Položky v `files` mohou být buď cesty `Path | str` (uloží se pod `data/<name>`),
+    nebo dvojice `(cesta, arcname)` pro zachování struktury (např. `datasets/...`, `notebooks/...`, `code/...`).
+    """
     out_path = Path(output_zip)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     checksums: Dict[str, str] = {}
     has_part: List[Dict[str, str]] = []
     graph_files: List[Dict[str, Any]] = []
+    used_arcnames: set[str] = set()
 
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for f in files:
-            p = Path(f)
-            if not p.is_file():
+        for item in files:
+            if isinstance(item, tuple):
+                p = Path(item[0])
+                arcname = str(item[1]).lstrip("/").replace("\\", "/")
+            else:
+                p = Path(item)
+                arcname = f"data/{p.name}"
+            if not p.is_file() or arcname == "ro-crate-metadata.json":
                 continue
-            arcname = f"data/{p.name}"
+            if arcname in used_arcnames:
+                stem, suf = Path(arcname).stem, Path(arcname).suffix
+                parent = Path(arcname).parent.as_posix()
+                prefix = f"{parent}/" if parent and parent != "." else ""
+                idx = 2
+                while f"{prefix}{stem}_{idx}{suf}" in used_arcnames:
+                    idx += 1
+                arcname = f"{prefix}{stem}_{idx}{suf}"
+            used_arcnames.add(arcname)
+
             raw = p.read_bytes()
             zf.writestr(arcname, raw)
             checksums[arcname] = _sha256_bytes(raw)
@@ -51,6 +73,27 @@ def build_rocrate_zip(
                 }
             )
 
+        dataset_node: Dict[str, Any] = {
+            "@id": "./",
+            "@type": "Dataset",
+            "identifier": project_id,
+            "name": title,
+            "description": description,
+            "license": license_id,
+            "datePublished": datetime.now(timezone.utc).isoformat(),
+            "hasPart": has_part,
+            "sctest217:fileChecksumsSha256": checksums,
+            "sctest217:extra": extra_metadata or {},
+        }
+        if version:
+            dataset_node["version"] = version
+        if creators:
+            dataset_node["author"] = [
+                {"@type": "Person", **c} for c in creators
+            ]
+        if keywords:
+            dataset_node["keywords"] = ", ".join(keywords)
+
         manifest = {
             "@context": "https://w3id.org/ro/crate/1.1/context",
             "@graph": [
@@ -60,18 +103,7 @@ def build_rocrate_zip(
                     "conformsTo": {"@id": "https://w3id.org/ro/crate/1.1"},
                     "about": {"@id": "./"},
                 },
-                {
-                    "@id": "./",
-                    "@type": "Dataset",
-                    "identifier": project_id,
-                    "name": title,
-                    "description": description,
-                    "license": license_id,
-                    "datePublished": datetime.now(timezone.utc).isoformat(),
-                    "hasPart": has_part,
-                    "sctest217:fileChecksumsSha256": checksums,
-                    "sctest217:extra": extra_metadata or {},
-                },
+                dataset_node,
                 *graph_files,
             ],
         }

@@ -35,17 +35,23 @@ class ZenodoPublisher:
         layer: str = "SILVER",
         license_id: str = "CC-BY-4.0",
         keywords: Optional[List[str]] = None,
+        upload_type: str = "dataset",
+        version: str = "1.0",
+        lineage_records: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Kompletní 3-krokový publikační tok: create draft -> upload files -> publish (DOI)."""
         payload = {
             "metadata": {
                 "project_id": project_id,
                 "title": title,
+                "upload_type": upload_type,
+                "version": version,
                 "description": description,
                 "creators": creators or [{"name": "Department K217", "affiliation": "UNOB"}],
                 "license": license_id,
                 "layer": layer,
                 "keywords": keywords or ["SCTEST217", "K217", project_id],
+                "lineage_records": lineage_records or [],
             }
         }
         r_create = requests.post(

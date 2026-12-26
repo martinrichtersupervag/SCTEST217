@@ -112,3 +112,152 @@ def test_zenodo_sandbox_doi_and_core_integration(tmp_path: Path) -> None:
     finally:
         z_srv.shutdown()
         c_srv.shutdown()
+
+
+def test_web_ui_publish_header_git_bundle_and_zenodo_doi(tmp_path: Path) -> None:
+    import subprocess
+    import zipfile
+    import requests
+
+    # 1. Připrav lokální Git repozitář simulující GitHub / Forgejo s notebookem a kódem
+    repo_dir = tmp_path / "icaros48_repo"
+    repo_dir.mkdir()
+    (repo_dir / "README.md").write_text("# Icaros48\n", encoding="utf-8")
+    (repo_dir / "notebooks").mkdir()
+    (repo_dir / "notebooks" / "05_analysis.ipynb").write_text(
+        '{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}',
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "-b", "main"], cwd=str(repo_dir), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@unob.cz"], cwd=str(repo_dir), check=True)
+    subprocess.run(["git", "config", "user.name", "Martin Richter"], cwd=str(repo_dir), check=True)
+    subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo_dir), check=True, capture_output=True)
+
+    z_store = ZenodoSandboxStore(tmp_path / "zenodo_ui")
+    z_srv = HTTPServer(("127.0.0.1", 0), make_handler(z_store))
+    z_port = z_srv.server_address[1]
+    threading.Thread(target=z_srv.serve_forever, daemon=True).start()
+
+    reg = ProjectRegistry(tmp_path / "core_ui.sqlite3")
+    c_srv = HTTPServer(
+        ("127.0.0.1", 0),
+        make_core_handler(reg, zenodo_url=f"http://127.0.0.1:{z_port}"),
+    )
+    c_port = c_srv.server_address[1]
+    threading.Thread(target=c_srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{c_port}"
+
+    try:
+        # 2. Registrace projektu s vyplněnou publikační hlavičkou přes /ui/projects/new
+        r_new = requests.post(
+            f"{base}/ui/projects/new",
+            data={
+                "project_id": "icaros48",
+                "title": "Icaros48 – Teplotní odezva",
+                "profile": "external_rdm",
+                "repo_url": str(repo_dir),
+                "repo_ref": "main",
+                "pub_authors": "Richter, Martin",
+                "pub_affiliation": "UNOB – K217",
+                "pub_title": "Icaros48 – Optical Fiber Temperature Response Dataset",
+                "pub_version": "1.0",
+                "pub_year": "2026",
+                "pub_publisher": "Zenodo",
+                "pub_license": "CC-BY-4.0",
+                "pub_bibtex_key": "richter_2026_icaros48",
+                "pub_keywords": "SCTEST217, K217, icaros48, FAIR",
+            },
+            allow_redirects=False,
+            timeout=10,
+        )
+        assert r_new.status_code == 303
+        proj = reg.get_project("icaros48")
+        assert proj is not None
+        assert proj["metadata"]["authors"] == "Richter, Martin"
+        assert proj["metadata"]["bibtex_key"] == "richter_2026_icaros48"
+
+        # 3. Kontrola menu 'Publikace ▾' a předvyplněných parametrů na /publish
+        r_page = requests.get(f"{base}/publish?project=icaros48", timeout=10)
+        assert r_page.status_code == 200
+        assert "Publikace ▾" in r_page.text
+        assert "Icaros48 – Optical Fiber Temperature Response Dataset" in r_page.text
+        assert "richter_2026_icaros48" in r_page.text
+
+        # 4. Elektronický export RO-Crate balíčku (kód z Git repozitáře + CITATION.bib/.cff) bez Zenodo
+        r_exp = requests.post(
+            f"{base}/ui/publish",
+            data={
+                "project_id": "icaros48",
+                "action": "export_only",
+                "upload_type": "combined",
+                "layer": "GOLD",
+                "pub_authors": "Richter, Martin",
+                "pub_affiliation": "UNOB – K217",
+                "pub_title": "Icaros48 – Optical Fiber Temperature Response Dataset",
+                "pub_version": "1.0",
+                "pub_year": "2026",
+                "pub_publisher": "Zenodo",
+                "pub_license": "CC-BY-4.0",
+                "pub_bibtex_key": "richter_2026_icaros48",
+                "include_git_code": "1",
+                "git_repo_url": str(repo_dir),
+                "git_repo_ref": "main",
+            },
+            timeout=30,
+        )
+        assert r_exp.status_code == 200
+        assert r_exp.headers["Content-Type"] == "application/zip"
+        exp_zip = tmp_path / "exported.rocrate.zip"
+        exp_zip.write_bytes(r_exp.content)
+        ver = verify_rocrate_zip(exp_zip)
+        assert ver["valid"] is True
+        with zipfile.ZipFile(exp_zip, "r") as zf:
+            names = zf.namelist()
+            assert "CITATION.bib" in names
+            assert "CITATION.cff" in names
+            assert "AVAILABILITY_STATEMENT.txt" in names
+            assert "code/GIT_PROVENANCE.json" in names
+            assert any(n.startswith("code/icaros48_repo-") and n.endswith(".zip") for n in names)
+
+        # 5. Publikace do Zenodo Sandboxu (DOI + BibTeX + stažení archivovaného RO-Crate)
+        r_pub = requests.post(
+            f"{base}/ui/publish",
+            data={
+                "project_id": "icaros48",
+                "action": "publish_zenodo",
+                "upload_type": "dataset",
+                "layer": "GOLD",
+                "pub_authors": "Richter, Martin",
+                "pub_affiliation": "UNOB – K217",
+                "pub_title": "Icaros48 – Optical Fiber Temperature Response Dataset",
+                "pub_version": "1.1",
+                "pub_year": "2026",
+                "pub_publisher": "Zenodo",
+                "pub_license": "CC-BY-4.0",
+                "pub_bibtex_key": "richter_2026_icaros48",
+                "save_project_header": "1",
+                "include_git_code": "1",
+                "git_repo_url": str(repo_dir),
+                "git_repo_ref": "main",
+            },
+            timeout=30,
+        )
+        assert r_pub.status_code == 200
+        assert "@dataset{richter_2026_icaros48," in r_pub.text
+        assert "10.5072/zenodo.k217.icaros48." in r_pub.text
+        assert "The datasets generated and analyzed during this study are available in Zenodo" in r_pub.text
+
+        pubs = reg.list_publications("icaros48")
+        assert len(pubs) == 1
+        assert pubs[0]["version"] == "1.1"
+        assert reg.get_project("icaros48")["metadata"]["version"] == "1.1"
+
+        r_dl = requests.get(f"{base}/publish/download/{pubs[0]['id']}", timeout=10)
+        assert r_dl.status_code == 200
+        dl_zip = tmp_path / "downloaded_pub.rocrate.zip"
+        dl_zip.write_bytes(r_dl.content)
+        assert verify_rocrate_zip(dl_zip)["valid"] is True
+    finally:
+        z_srv.shutdown()
+        c_srv.shutdown()

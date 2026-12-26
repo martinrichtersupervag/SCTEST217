@@ -70,6 +70,7 @@ class ZenodoSandboxStore:
         meta_clean = {
             "title": metadata.get("title", ""),
             "upload_type": metadata.get("upload_type", "dataset"),
+            "version": metadata.get("version", "1.0"),
             "description": metadata.get("description", ""),
             "creators": metadata.get("creators") or [{"name": "Department K217", "affiliation": "UNOB"}],
             "license": metadata.get("license", "CC-BY-4.0"),

@@ -30,6 +30,13 @@ from sctest217.core_server.pages import (
     render_project_detail_page,
     render_users_page,
 )
+from sctest217.core_server.publish_pages import (
+    assemble_and_optionally_publish,
+    extract_header_from_form,
+    list_project_jupyter_notebooks,
+    list_project_kadi_records,
+    render_publish_page,
+)
 from sctest217.core_server.rdm_pages import (
     jupyter_project_url,
     render_jupyter_analysis_panel,
@@ -51,7 +58,11 @@ from sctest217.orchestrator.ssh_bootstrap import (
 from sctest217.registry import ProjectRegistry
 
 
-def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrator | None = None):
+def make_core_handler(
+    registry: ProjectRegistry,
+    orchestrator: TestRunOrchestrator | None = None,
+    zenodo_url: str | None = None,
+):
     orch = orchestrator or TestRunOrchestrator(
         registry=registry,
         work_root=Path(os.environ.get("SCTEST217_RUNS_DIR", "/var/lib/sctest217/runs")),
@@ -59,6 +70,8 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
         dry_run=os.environ.get("SCTEST217_ORCH_DRY_RUN", "0") == "1",
     )
     orch.start_scheduler()
+    eff_zenodo_url = (zenodo_url or os.environ.get("SCTEST217_ZENODO_URL") or settings.zenodo_url).rstrip("/")
+    pubs_archive_dir = registry.db_path.parent / "publications"
 
     class CoreHandler(BaseHTTPRequestHandler):
         def _send_json(self, code: int, payload: Any) -> None:
@@ -371,6 +384,61 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 )
                 return
 
+            if self.path.startswith("/publish/download/"):
+                raw_id = urlparse(self.path).path[len("/publish/download/") :].strip("/")
+                if not raw_id.isdigit():
+                    self._send_json(400, {"error": "Invalid publication id"})
+                    return
+                pub = registry.get_publication(int(raw_id))
+                if not pub or not pub.get("archive_path") or not Path(str(pub["archive_path"])).is_file():
+                    self._send_json(404, {"error": "Archived RO-Crate package not found"})
+                    return
+                apath = Path(str(pub["archive_path"]))
+                data_b = apath.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{apath.name}"')
+                self.send_header("Content-Length", str(len(data_b)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data_b)
+                return
+
+            if self.path == "/publish" or self.path.startswith("/publish?"):
+                q = parse_qs(urlparse(self.path).query)
+                msg = (q.get("msg") or [""])[0].strip()
+                req_pid = (q.get("project") or [""])[0].strip()
+                req_pub_id = (q.get("pub_id") or [""])[0].strip()
+                all_projects = registry.list_projects()
+                all_users = registry.list_users()
+
+                sel_proj = registry.get_project(req_pid) if req_pid else (all_projects[0] if all_projects else None)
+                sel_pid = str(sel_proj["project_id"]) if sel_proj else ""
+                active_pat = next((u.get("kadi_pat") for u in all_users if u.get("kadi_pat")), None)
+                kadi_by_layer = list_project_kadi_records(sel_pid, kadi_pat=active_pat) if sel_pid else {"gold": [], "silver": [], "bronze": []}
+                nbs_info = list_project_jupyter_notebooks(sel_pid) if sel_pid else []
+                highlighted = registry.get_publication(int(req_pub_id)) if req_pub_id.isdigit() else None
+
+                kadi_raw = os.environ.get("SCTEST217_KADI_HOST", settings.kadi_host).rstrip("/")
+                kadi_ip = kadi_raw.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+                zen_pub_url = f"https://{kadi_ip}:8443"
+
+                self._send_html(
+                    200,
+                    render_publish_page(
+                        selected_project=sel_proj,
+                        projects=all_projects,
+                        users=all_users,
+                        kadi_records_by_layer=kadi_by_layer,
+                        notebooks=nbs_info,
+                        publications=registry.list_publications(),
+                        highlighted_pub=highlighted,
+                        zenodo_public_url=zen_pub_url,
+                        toast_message=msg,
+                    ),
+                )
+                return
+
             if self.path == "/compare" or self.path.startswith("/compare?"):
                 q = parse_qs(urlparse(self.path).query)
                 selected = [x.strip() for x in (q.get("runs") or []) if x.strip()]
@@ -453,19 +521,9 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     self.wfile.write(body_bytes)
                     return
                 # Načti notebooky z CT 315 a Kadi4Mat záznamy projektu pro panel analýz
-                nbs: list[str] = []
+                nbs = [x["name"] for x in list_project_jupyter_notebooks(pid)]
                 b_recs: list[dict[str, Any]] = []
                 s_recs: list[dict[str, Any]] = []
-                try:
-                    import subprocess as _sp
-                    jip = os.environ.get("SCTEST217_JUPYTER_HOST", "192.168.0.244")
-                    out_nb = _sp.check_output(
-                        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2", "-o", "StrictHostKeyChecking=no", f"root@{jip}", f"ls -1 /workspace/{pid}/notebooks/*.ipynb 2>/dev/null || true"],
-                        text=True, stderr=_sp.DEVNULL, timeout=4,
-                    )
-                    nbs = [Path(x.strip()).name for x in out_nb.splitlines() if x.strip().endswith(".ipynb")]
-                except Exception:
-                    pass
                 try:
                     from sctest217.sdk.client import TestbedClient
                     active_pat = next((u.get("kadi_pat") for u in registry.list_users() if u.get("kadi_pat")), None)
@@ -512,6 +570,139 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
             raw_bytes = self.rfile.read(length) if length > 0 else b""
+
+            if self.path == "/ui/publish":
+                ctype = self.headers.get("Content-Type", "")
+                fields: dict[str, list[str]] = {}
+                extra_uploads: list[tuple[str, bytes]] = []
+                if "multipart/form-data" in ctype.lower():
+                    from email import policy as _ep
+                    from email.parser import BytesParser
+
+                    msg_obj = BytesParser(policy=_ep.default).parsebytes(
+                        f"Content-Type: {ctype}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8") + raw_bytes
+                    )
+                    for part in msg_obj.iter_parts():
+                        name = part.get_param("name", header="Content-Disposition")
+                        fname = part.get_filename()
+                        if not name:
+                            continue
+                        payload = part.get_payload(decode=True) or b""
+                        if fname:
+                            if payload:
+                                extra_uploads.append((Path(fname).name, payload))
+                        else:
+                            fields.setdefault(name, []).append(payload.decode("utf-8", errors="replace"))
+                else:
+                    fields = parse_qs(raw_bytes.decode("utf-8", errors="replace"))
+
+                def _pf(k: str, d: str = "") -> str:
+                    return ((fields.get(k) or [d])[0] or "").strip()
+
+                pid = _pf("project_id")
+                action = _pf("action", "publish_zenodo")
+                if not pid or not registry.get_project(pid):
+                    self._send_redirect("/publish?msg=" + quote("Vyber platný projekt."))
+                    return
+
+                hdr_meta = extract_header_from_form(fields, project_id=pid)
+                git_repo_url = _pf("git_repo_url")
+                git_repo_ref = _pf("git_repo_ref", "main") or "main"
+                if fields.get("save_project_header"):
+                    registry.update_project_metadata(
+                        project_id=pid,
+                        metadata_updates=hdr_meta,
+                        repo_url=git_repo_url if git_repo_url else None,
+                        repo_ref=git_repo_ref if git_repo_url else None,
+                    )
+
+                title = hdr_meta["publication_title"] or f"{pid} Dataset"
+                upload_type = _pf("upload_type", "dataset") or "dataset"
+                layer = (_pf("layer", "GOLD") or "GOLD").upper()
+                kadi_recs = [x.strip() for x in (fields.get("kadi_records") or []) if x.strip()]
+                nbs_sel = [x.strip() for x in (fields.get("notebooks") or []) if x.strip()]
+                exp_html = bool(fields.get("export_notebooks_html"))
+                inc_git = bool(fields.get("include_git_code"))
+                active_pat = next((u.get("kadi_pat") for u in registry.list_users() if u.get("kadi_pat")), None)
+
+                try:
+                    res = assemble_and_optionally_publish(
+                        project_id=pid,
+                        title=title,
+                        description=hdr_meta["publication_description"],
+                        authors=hdr_meta["authors"],
+                        affiliation=hdr_meta["affiliation"],
+                        orcid=hdr_meta["orcid"],
+                        version=hdr_meta["version"],
+                        year=hdr_meta["year"],
+                        publisher=hdr_meta["publisher"],
+                        license_id=hdr_meta["license_id"],
+                        keywords_raw=hdr_meta["keywords"],
+                        bibtex_key=hdr_meta["bibtex_key"],
+                        layer=layer,
+                        upload_type=upload_type,
+                        kadi_records=kadi_recs,
+                        notebooks=nbs_sel,
+                        export_notebooks_html=exp_html,
+                        include_git_code=inc_git,
+                        git_repo_url=git_repo_url,
+                        git_repo_ref=git_repo_ref,
+                        extra_uploads=extra_uploads,
+                        output_dir=pubs_archive_dir,
+                        publish_to_zenodo=(action != "export_only"),
+                        kadi_pat=active_pat,
+                        zenodo_url=eff_zenodo_url,
+                    )
+                    if action == "export_only":
+                        apath = Path(res["archive_path"])
+                        data_b = apath.read_bytes()
+                        try:
+                            apath.unlink()
+                        except Exception:
+                            pass
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/zip")
+                        self.send_header("Content-Disposition", f'attachment; filename="{res["archive_name"]}"')
+                        self.send_header("Content-Length", str(len(data_b)))
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        self.wfile.write(data_b)
+                        return
+
+                    pub_rec = registry.record_publication(
+                        project_id=pid,
+                        deposition_id=res["deposition_id"],
+                        doi=res["doi"],
+                        title=title,
+                        layer=layer,
+                        zenodo_url=res["zenodo_url"],
+                        rocrate_sha256=res["archive_sha256"],
+                        upload_type=upload_type,
+                        version=hdr_meta["version"],
+                        authors=hdr_meta["authors"],
+                        affiliation=hdr_meta["affiliation"],
+                        license_id=hdr_meta["license_id"],
+                        year=hdr_meta["year"],
+                        publisher=hdr_meta["publisher"],
+                        bibtex_key=res["bibtex_key"],
+                        archive_path=res["archive_path"],
+                        manifest={
+                            "kadi_records": kadi_recs,
+                            "notebooks": nbs_sel,
+                            "git_repo_url": git_repo_url if inc_git else "",
+                            "git_repo_ref": git_repo_ref if inc_git else "",
+                            "git_commit_sha": res["git_commit_sha"],
+                            "bundled_arcnames": res["bundled_arcnames"],
+                            "files_count": res["files_count"],
+                        },
+                    )
+                    self._send_redirect(
+                        f"/publish?project={quote(pid)}&pub_id={int(pub_rec['id'])}&msg="
+                        + quote(f"Publikováno do Zenodo! DOI: {res['doi']} ({res['files_count']} souborů v RO-Crate).")
+                    )
+                except Exception as exc:
+                    self._send_redirect(f"/publish?project={quote(pid)}&msg=" + quote(f"Chyba publikace/exportu: {exc}"))
+                return
 
             if self.path.startswith("/ui/projects/") and self.path.endswith("/upload"):
                 pid = self.path[len("/ui/projects/") : -len("/upload")].strip("/")
@@ -628,6 +819,9 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                 if not pid:
                     self._send_redirect("/projects/new?msg=" + quote("Chybí ID projektu."))
                     return
+                hdr_meta = extract_header_from_form(form, project_id=pid)
+                if not hdr_meta.get("publication_title"):
+                    hdr_meta["publication_title"] = title
                 registry.upsert_project(
                     project_id=pid,
                     title=title,
@@ -636,6 +830,7 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     jupyter_url=jupyter_project_url(pid),
                     repo_url=repo_url,
                     repo_ref=repo_ref,
+                    metadata=hdr_meta,
                 )
                 notes = [f"Projekt '{pid}' zaregistrován."]
                 if form.get("seed_kadi"):
@@ -660,6 +855,24 @@ def make_core_handler(registry: ProjectRegistry, orchestrator: TestRunOrchestrat
                     except Exception:
                         pass
                 self._send_redirect(f"/projects/{quote(pid)}?msg={quote(' '.join(notes))}")
+                return
+
+            if self.path.startswith("/ui/projects/") and self.path.endswith("/metadata"):
+                pid = self.path[len("/ui/projects/") : -len("/metadata")].strip("/")
+                if not registry.get_project(pid):
+                    self._send_json(404, {"error": f"Project '{pid}' not found"})
+                    return
+                form = parse_qs(raw)
+                hdr_meta = extract_header_from_form(form, project_id=pid)
+                repo_url = (form.get("repo_url") or [""])[0].strip()
+                repo_ref = (form.get("repo_ref") or ["main"])[0].strip()
+                registry.update_project_metadata(
+                    project_id=pid,
+                    metadata_updates=hdr_meta,
+                    repo_url=repo_url,
+                    repo_ref=repo_ref,
+                )
+                self._send_redirect(f"/projects/{quote(pid)}?msg=" + quote(f"Publikační hlavička projektu '{pid}' uložena."))
                 return
 
             if self.path.startswith("/ui/projects/") and self.path.endswith("/analyze"):

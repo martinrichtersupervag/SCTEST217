@@ -74,6 +74,7 @@ All core services are accessible over **HTTPS** (using the internal `mkcert` cer
 - **`/projects/new`** – Register a new project (`external_rdm` or `ansible_testbed`)
 - **`/projects/<id>`** – Project workspace, Kadi4Mat records, and 1-click Jupyter analysis runner
 - **`/projects/<id>/upload`** – Multipart upload of raw measurements into `01-bronze`
+- **`/publish`** – Automated Zenodo DOI publication & RO-Crate 1.1 export (Kadi4Mat datasets, executed Jupyter notebooks, and GitHub/Forgejo source code + BibTeX & availability statements)
 - **`/runs`** – 3-step testbed orchestrator, FIFO queue, and run re-execution
 - **`/runs/history`** – Complete searchable history of all experimental runs
 - **`/tutorials`** – Training portal (video walkthroughs)

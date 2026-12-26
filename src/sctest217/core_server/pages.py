@@ -124,6 +124,10 @@ def render_dashboard_page(
             f'<a class="btn small secondary" href="{html.escape(p["jupyter_url"])}" target="_blank">JupyterLab</a>'
             if p.get("jupyter_url") else ""
         )
+        run_btn = (
+            f'<a class="btn small grafana" href="/runs?project={html.escape(pid)}">🚀 Spustit test</a>'
+            if str(p.get("profile") or "") == "ansible_testbed" else ""
+        )
         proj_cards.append(
             f'<div class="card" style="margin:0;">'
             f'<h3 style="margin-bottom:4px;">📁 {html.escape(pid)}</h3>'
@@ -134,8 +138,9 @@ def render_dashboard_page(
             f'Běhů: <b>{len(p_runs)}</b> (<span style="color:#166534;">{p_pass} PASS</span> / <span style="color:#991b1b;">{p_fail} FAIL</span>) · Měření: <b>{p_hrs} h</b>'
             f'</div>'
             f'<div style="display:flex;gap:8px;flex-wrap:wrap;">'
-            f'<a class="btn small" href="/projects/{html.escape(pid)}">📊 Testy &amp; Statistiky</a>'
-            f'<a class="btn small grafana" href="/runs?project={html.escape(pid)}">🚀 Spustit test</a>'
+            f'<a class="btn small" href="/projects/{html.escape(pid)}">📊 Detail projektu</a>'
+            f'<a class="btn small" style="background:#4f46e5;" href="/publish?project={html.escape(pid)}">🔖 Publikovat / DOI</a>'
+            f'{run_btn}'
             f'{j_btn}'
             f'</div></div>'
         )
@@ -150,9 +155,10 @@ def render_dashboard_page(
         f"<td>{html.escape(pub['title'])}</td>"
         f"<td><code>{html.escape(pub['doi'])}</code></td>"
         f"<td>{html.escape(pub['layer'])}</td>"
-        f"<td>{html.escape(_fmt_local_dt(pub.get('published_at', '')))}</td></tr>"
+        f"<td>{html.escape(_fmt_local_dt(pub.get('published_at', '')))}</td>"
+        f"<td><a class='btn small secondary' href='/publish?project={html.escape(pub['project_id'])}&amp;pub_id={int(pub['id'])}'>📋 BibTeX / ZIP</a></td></tr>"
         for pub in pubs[:10]
-    ) or "<tr><td colspan='5'>Zatím žádné testovací DOI publikace.</td></tr>"
+    ) or "<tr><td colspan='6'>Zatím žádné testovací DOI publikace.</td></tr>"
 
     body = f"""
     <h1>Přehled testbedu SCTEST217</h1>
@@ -179,9 +185,12 @@ def render_dashboard_page(
     </div>
     {proj_grid}
 
-    <h2>Poslední testovací publikace (Zenodo Sandbox DOI)</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin:1.1rem 0 0.6rem;">
+      <h2 style="margin:0;">Poslední testovací publikace (Zenodo Sandbox DOI)</h2>
+      <a class="btn small" href="/publish">🔖 Nová publikace / RO-Crate export →</a>
+    </div>
     <table>
-      <thead><tr><th>Projekt</th><th>Název</th><th>DOI</th><th>Vrstva</th><th>Datum</th></tr></thead>
+      <thead><tr><th>Projekt</th><th>Název</th><th>DOI</th><th>Vrstva</th><th>Datum</th><th>Citace</th></tr></thead>
       <tbody>{pub_rows}</tbody>
     </table>
     """
@@ -246,6 +255,7 @@ def render_project_detail_page(
 ) -> str:
     """Kompletní přehled, filtry, KPI statistiky a export pro jeden projekt/repo (/projects/<id>)."""
     from sctest217.core_server.orchestrator_ui import _grafana_url
+    from sctest217.core_server.publish_pages import render_project_header_card
 
     pid = str(project["project_id"])
     f = filters or {}
@@ -336,6 +346,7 @@ def render_project_detail_page(
     )
     action_buttons = (
         f'<a class="btn" href="/projects/{html.escape(pid)}/upload">📤 Nahrát externí data</a>'
+        f'<a class="btn" style="background:#4f46e5;" href="/publish?project={html.escape(pid)}">🔖 Publikovat &amp; Export (DOI / RO-Crate)</a>'
         + (f'<a class="btn grafana" href="/runs?project={html.escape(pid)}">🚀 Spustit nový test</a>' if is_testbed else "")
         + (
             f'<a class="btn secondary" href="/projects/{html.escape(pid)}?export=csv&repo_ref={html.escape(f_ref)}&profile={html.escape(f_5g)}&verdict={html.escape(f_verdict)}">⬇ Export CSV</a>'
@@ -402,6 +413,7 @@ def render_project_detail_page(
         else medallion_html
     )
 
+    header_card_html = render_project_header_card(project, users)
     body = f"""
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div>
@@ -413,6 +425,7 @@ def render_project_detail_page(
       </div>
     </div>
 
+    {header_card_html}
     {jupyter_panel_html}
     {testbed_section_html}
     """
@@ -466,6 +479,7 @@ def render_compare_page(
 ) -> str:
     """Porovnání 2–4 vybraných běhů vedle sebe (/compare)."""
     from sctest217.core_server.orchestrator_ui import _grafana_url
+    from sctest217.core_server.publish_pages import render_project_header_card
 
     by_id = {r["run_id"]: r for r in runs}
     chosen = [by_id[rid] for rid in selected_ids if rid in by_id][:4]

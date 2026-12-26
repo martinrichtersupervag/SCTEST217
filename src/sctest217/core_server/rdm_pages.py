@@ -51,7 +51,14 @@ def render_new_project_page(
     toast_message: str = "",
 ) -> str:
     """Formulář /projects/new pro registraci externího RDM projektu i testbed projektu."""
+    from sctest217.core_server.publish_pages import (
+        project_publication_header,
+        render_project_header_fields_html,
+    )
+
     git_ip = os.environ.get("SCTEST217_GIT_HOST", "192.168.0.243")
+    default_hdr = project_publication_header(None, users)
+    header_fields_html = render_project_header_fields_html(default_hdr)
     body = f"""
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <h1>➕ Registrace nového projektu</h1>
@@ -73,7 +80,8 @@ def render_new_project_page(
                      oninput="updateNewProjGitPlaceholder();">
             </label>
             <label>Název projektu
-              <input type="text" name="title" placeholder="např. Icaros48 – Teplotní odezva optického vlákna" required>
+              <input type="text" name="title" id="newProjTitle" placeholder="např. Icaros48 – Teplotní odezva optického vlákna" required
+                     oninput="const pt=document.getElementById('pubTitle');if(pt&&!pt.dataset.touched)pt.value=this.value;">
             </label>
             <label>Typ projektu
               <select name="profile" id="newProjProfile" onchange="toggleNewProjGitSection();">
@@ -123,6 +131,12 @@ def render_new_project_page(
           const v = (document.getElementById('newProjId').value || '').trim().toLowerCase();
           const isTb = document.getElementById('newProjProfile').value === 'ansible_testbed';
           document.getElementById('newRepoUrl').placeholder = (isTb && v) ? 'https://{git_ip}/mrichter/' + v + '.git' : '';
+          const bk = document.getElementById('pubBibtexKey');
+          const au = ((document.getElementById('pubAuthors')?.value || 'richter').split(';')[0].split(',')[0].trim().toLowerCase().replace(/[^a-z0-9]+/g,'_')) || 'author';
+          const yr = (document.getElementById('pubYear')?.value || '2026').trim();
+          if (bk && !bk.dataset.touched && v) bk.value = au + '_' + yr + '_' + v.replace(/[^a-z0-9]+/g,'_');
+          const kw = document.getElementById('pubKeywords');
+          if (kw && !kw.dataset.touched && v) kw.value = 'SCTEST217, K217, ' + v + ', FAIR';
         }}
         function toggleNewProjGitSection() {{
           const isTb = document.getElementById('newProjProfile').value === 'ansible_testbed';
@@ -131,11 +145,26 @@ def render_new_project_page(
           document.getElementById('newProjOptionalGit').style.display = isTb ? 'none' : '';
           updateNewProjGitPlaceholder();
         }}
+        document.addEventListener('DOMContentLoaded', () => {{
+          ['pubTitle','pubBibtexKey','pubKeywords'].forEach(id => {{
+            const el = document.getElementById(id);
+            if (el) el.addEventListener('input', () => {{ el.dataset.touched = '1'; }});
+          }});
+        }});
         toggleNewProjGitSection();
         </script>
 
+        <fieldset style="border-color:#a5b4fc;background:#fafafe;">
+          <legend>3. Hlavička projektu pro publikace &amp; citace (Zenodo DOI, RO-Crate, BibTeX)</legend>
+          <div style="font-size:0.82rem;color:#475569;margin-bottom:8px;">
+            Vyplňte jednou při založení projektu – hodnoty se automaticky převezmou do průvodce publikací
+            (<code>Publikace → Publikovat do Zenodo</code>), kde je před vydáním DOI jen zkontrolujete.
+          </div>
+          {header_fields_html}
+        </fieldset>
+
         <fieldset>
-          <legend>3. Automatická inicializace prostředí</legend>
+          <legend>4. Automatická inicializace prostředí</legend>
           <div style="display:flex;flex-direction:column;gap:8px;">
             <label style="flex-direction:row;align-items:center;font-weight:500;">
               <input type="checkbox" name="seed_kadi" value="1" checked>

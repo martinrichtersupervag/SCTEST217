@@ -162,6 +162,16 @@ class ProjectRegistry:
                 ("test_runs", "project_params_json", "TEXT DEFAULT '{}'"),
                 ("test_runs", "scheduled_at", "TEXT DEFAULT ''"),
                 ("test_runs", "measuring_started_at", "TEXT DEFAULT ''"),
+                ("publications", "upload_type", "TEXT DEFAULT 'dataset'"),
+                ("publications", "version", "TEXT DEFAULT '1.0'"),
+                ("publications", "authors", "TEXT DEFAULT ''"),
+                ("publications", "affiliation", "TEXT DEFAULT ''"),
+                ("publications", "license_id", "TEXT DEFAULT 'CC-BY-4.0'"),
+                ("publications", "year", "TEXT DEFAULT ''"),
+                ("publications", "publisher", "TEXT DEFAULT 'Zenodo'"),
+                ("publications", "bibtex_key", "TEXT DEFAULT ''"),
+                ("publications", "archive_path", "TEXT DEFAULT ''"),
+                ("publications", "manifest_json", "TEXT DEFAULT '{}'"),
             ]
             for table, col, ddl in migrations:
                 existing = {
@@ -208,7 +218,7 @@ class ProjectRegistry:
                     repo_url=CASE WHEN excluded.repo_url != '' THEN excluded.repo_url ELSE projects.repo_url END,
                     repo_ref=CASE WHEN excluded.repo_ref != '' THEN excluded.repo_ref ELSE projects.repo_ref END,
                     contract_json=CASE WHEN excluded.contract_json != '{}' THEN excluded.contract_json ELSE projects.contract_json END,
-                    metadata_json=excluded.metadata_json,
+                    metadata_json=CASE WHEN excluded.metadata_json != '{}' THEN excluded.metadata_json ELSE projects.metadata_json END,
                     updated_at=excluded.updated_at
                 """,
                 (
@@ -253,10 +263,54 @@ class ProjectRegistry:
             out.append(d)
         return out
 
+    def update_project_metadata(
+        self,
+        project_id: str,
+        metadata_updates: Dict[str, Any],
+        title: Optional[str] = None,
+        description: Optional[str] = None,
+        repo_url: Optional[str] = None,
+        repo_ref: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        proj = self.get_project(project_id)
+        if not proj:
+            return None
+        merged = dict(proj.get("metadata") or {})
+        merged.update(metadata_updates)
+        now = datetime.now(timezone.utc).isoformat()
+        new_title = title.strip() if (title is not None and title.strip()) else proj["title"]
+        new_desc = description if description is not None else proj.get("description", "")
+        new_repo = repo_url.strip() if repo_url is not None else proj.get("repo_url", "")
+        new_ref = repo_ref.strip() if repo_ref is not None else proj.get("repo_ref", "")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE projects
+                SET title = ?, description = ?, repo_url = ?, repo_ref = ?,
+                    metadata_json = ?, updated_at = ?
+                WHERE project_id = ?
+                """,
+                (
+                    new_title,
+                    new_desc,
+                    new_repo,
+                    new_ref,
+                    json.dumps(merged, ensure_ascii=False),
+                    now,
+                    project_id,
+                ),
+            )
+        return self.get_project(project_id)
+
     def delete_project(self, project_id: str) -> bool:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM projects WHERE project_id = ?", (project_id,))
             return cur.rowcount > 0
+
+    def _hydrate_publication(self, row: sqlite3.Row) -> Dict[str, Any]:
+        d = dict(row)
+        d["manifest"] = json.loads(d.pop("manifest_json", "{}") or "{}")
+        return d
 
     def record_publication(
         self,
@@ -267,20 +321,57 @@ class ProjectRegistry:
         layer: str = "SILVER",
         zenodo_url: str = "",
         rocrate_sha256: str = "",
+        upload_type: str = "dataset",
+        version: str = "1.0",
+        authors: str = "",
+        affiliation: str = "",
+        license_id: str = "CC-BY-4.0",
+        year: str = "",
+        publisher: str = "Zenodo",
+        bibtex_key: str = "",
+        archive_path: str = "",
+        manifest: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
+        pub_year = year or str(datetime.now(timezone.utc).year)
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO publications (
-                    project_id, deposition_id, doi, title, layer, zenodo_url, rocrate_sha256, published_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    project_id, deposition_id, doi, title, layer, zenodo_url, rocrate_sha256,
+                    upload_type, version, authors, affiliation, license_id, year, publisher,
+                    bibtex_key, archive_path, manifest_json, published_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (project_id, str(deposition_id), doi, title, layer, zenodo_url, rocrate_sha256, now),
+                (
+                    project_id,
+                    str(deposition_id),
+                    doi,
+                    title,
+                    layer,
+                    zenodo_url,
+                    rocrate_sha256,
+                    upload_type,
+                    version,
+                    authors,
+                    affiliation,
+                    license_id,
+                    pub_year,
+                    publisher,
+                    bibtex_key,
+                    archive_path,
+                    json.dumps(manifest or {}, ensure_ascii=False),
+                    now,
+                ),
             )
             pub_id = cur.lastrowid
             row = conn.execute("SELECT * FROM publications WHERE id = ?", (pub_id,)).fetchone()
-        return dict(row)
+        return self._hydrate_publication(row)
+
+    def get_publication(self, pub_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM publications WHERE id = ?", (int(pub_id),)).fetchone()
+        return self._hydrate_publication(row) if row else None
 
     def list_publications(self, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
         with self._connect() as conn:
@@ -293,7 +384,7 @@ class ProjectRegistry:
                 rows = conn.execute(
                     "SELECT * FROM publications ORDER BY published_at DESC"
                 ).fetchall()
-        return [dict(r) for r in rows]
+        return [self._hydrate_publication(r) for r in rows]
 
     def upsert_user(
         self,
