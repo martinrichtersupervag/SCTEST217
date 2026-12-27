@@ -62,6 +62,7 @@ class TestRunOrchestrator:
         self.dry_run = dry_run
         self._stop_events: Dict[str, threading.Event] = {}
         self._prom_tunnels: Dict[str, List[subprocess.Popen]] = {}
+        self._prom_watchdog_stops: Dict[str, threading.Event] = {}
         self._lock = threading.Lock()
         self._sched_started = False
 
@@ -733,7 +734,10 @@ class TestRunOrchestrator:
 
     def _close_prom_tunnels(self, run_id: str) -> None:
         with self._lock:
+            wd_stop = self._prom_watchdog_stops.pop(run_id, None)
             procs = self._prom_tunnels.pop(run_id, [])
+        if wd_stop is not None:
+            wd_stop.set()
         for proc in procs:
             try:
                 if proc.poll() is None:
@@ -744,6 +748,105 @@ class TestRunOrchestrator:
                     proc.kill()
                 except Exception:
                     pass
+
+    def _spawn_prom_tunnel_pair(
+        self,
+        tunnel_opts: List[str],
+        l_args: List[str],
+        r_args: List[str],
+        pve_ip: str,
+        mon_host: str,
+    ) -> Optional[tuple[subprocess.Popen, subprocess.Popen]]:
+        """Otevře dvojici read-only SSH tunelů (-L na PVE, -R na monitoring host)."""
+        p_local = subprocess.Popen(
+            ["ssh"] + tunnel_opts + l_args + [f"root@{pve_ip}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        p_remote = subprocess.Popen(
+            ["ssh"] + tunnel_opts + r_args + [f"root@{mon_host}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(0.5)
+        if p_local.poll() is not None or p_remote.poll() is not None:
+            for proc in (p_local, p_remote):
+                try:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=2)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+            return None
+        return p_local, p_remote
+
+    def _start_prom_tunnel_watchdog(
+        self,
+        rid: str,
+        tunnel_opts: List[str],
+        l_args: List[str],
+        r_args: List[str],
+        pve_ip: str,
+        mon_host: str,
+        logs: List[str],
+        check_interval_s: float = 10.0,
+    ) -> threading.Event:
+        """Watchdog vlákno: při výpadku SSH tunelu během dlouhého běhu ho automaticky obnoví."""
+        stop_ev = threading.Event()
+        with self._lock:
+            prev = self._prom_watchdog_stops.pop(rid, None)
+            if prev is not None:
+                prev.set()
+            self._prom_watchdog_stops[rid] = stop_ev
+
+        def _watch() -> None:
+            backoff_s = 5.0
+            while not stop_ev.wait(check_interval_s):
+                with self._lock:
+                    procs = list(self._prom_tunnels.get(rid, []))
+                if not procs or any(p.poll() is not None for p in procs):
+                    codes = [p.poll() for p in procs]
+                    self._log(
+                        rid,
+                        logs,
+                        f"Prometheus SSH tunel přerušen (rc={codes}) – zkouším obnovit (backoff {int(backoff_s)} s)...",
+                    )
+                    for p in procs:
+                        try:
+                            if p.poll() is None:
+                                p.terminate()
+                                p.wait(timeout=2)
+                        except Exception:
+                            try:
+                                p.kill()
+                            except Exception:
+                                pass
+                    if stop_ev.is_set():
+                        return
+                    pair = self._spawn_prom_tunnel_pair(tunnel_opts, l_args, r_args, pve_ip, mon_host)
+                    if pair is not None:
+                        with self._lock:
+                            if stop_ev.is_set():
+                                for p in pair:
+                                    try:
+                                        p.terminate()
+                                    except Exception:
+                                        pass
+                                return
+                            self._prom_tunnels[rid] = list(pair)
+                        backoff_s = 5.0
+                        self._log(rid, logs, f"Prometheus SSH tunel obnoven ({pve_ip} <-> {mon_host}).")
+                    else:
+                        if stop_ev.wait(backoff_s):
+                            return
+                        backoff_s = min(30.0, backoff_s * 2.0)
+
+        t = threading.Thread(target=_watch, name=f"prom-wd-{rid[-8:]}", daemon=True)
+        t.start()
+        return stop_ev
 
     def _sync_prometheus_target(
         self,
@@ -800,6 +903,8 @@ class TestRunOrchestrator:
                 "-N",
                 "-o",
                 "ExitOnForwardFailure=yes",
+                "-o",
+                "TCPKeepAlive=yes",
                 "-o",
                 "ServerAliveInterval=15",
                 "-o",
@@ -863,28 +968,17 @@ class TestRunOrchestrator:
                 l_args += ["-L", f"127.0.0.1:{lport}:{remote_ip}:{remote_port}"]
                 r_args += ["-R", f"127.0.0.1:{lport}:127.0.0.1:{lport}"]
 
-            p_local = subprocess.Popen(
-                ["ssh"] + tunnel_opts + l_args + [f"root@{pve_ip}"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            p_remote = subprocess.Popen(
-                ["ssh"] + tunnel_opts + r_args + [f"root@{mon_host}"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            with self._lock:
-                self._prom_tunnels[rid] = [p_local, p_remote]
-
-            time.sleep(0.5)
-            if p_local.poll() is not None or p_remote.poll() is not None:
+            pair = self._spawn_prom_tunnel_pair(tunnel_opts, l_args, r_args, pve_ip, mon_host)
+            if pair is None:
                 self._close_prom_tunnels(rid)
                 self._log(
                     rid,
                     logs,
-                    f"Prometheus SSH tunel selhal (local_rc={p_local.poll()}, remote_rc={p_remote.poll()}, {exporter_ip}:9105).",
+                    f"Prometheus SSH tunel selhal při inicializaci ({exporter_ip}:9105).",
                 )
                 return
+            with self._lock:
+                self._prom_tunnels[rid] = list(pair)
 
             common_labels = {
                 "run_id": rid,
@@ -906,10 +1000,19 @@ class TestRunOrchestrator:
                 capture_output=True,
                 timeout=8,
             )
+            self._start_prom_tunnel_watchdog(
+                rid=rid,
+                tunnel_opts=tunnel_opts,
+                l_args=l_args,
+                r_args=r_args,
+                pve_ip=pve_ip,
+                mon_host=mon_host,
+                logs=logs,
+            )
             self._log(
                 rid,
                 logs,
-                f"Prometheus targety ({len(payload)}×: izolace, discovery, node_exporter) zaregistrovány na {mon_host} přes SSH tunel.",
+                f"Prometheus targety ({len(payload)}×: izolace, discovery, node_exporter) zaregistrovány na {mon_host} přes SSH tunel (watchdog aktivní).",
             )
         except Exception as exc:
             self._close_prom_tunnels(rid)
