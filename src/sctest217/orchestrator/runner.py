@@ -66,12 +66,52 @@ class TestRunOrchestrator:
         self._lock = threading.Lock()
         self._sched_started = False
 
+    def reconcile_orphaned_runs(self) -> int:
+        """Označit osiřelé aktivní běhy (po restartu služby bez živého vlákna) jako FAILED a uvolnit sloty."""
+        reconciled = 0
+        try:
+            active_runs = self.registry.list_active_runs()
+        except Exception:
+            return 0
+        for rec in active_runs:
+            rid = str(rec.get("run_id") or "").strip()
+            if not rid:
+                continue
+            with self._lock:
+                has_live_thread = rid in self._stop_events
+            if has_live_thread:
+                continue
+            ts_now = datetime.now(timezone.utc).strftime("%H:%M:%S")
+            prev_state = str(rec.get("state") or "RUNNING")
+            prev_log = str(rec.get("log_excerpt") or "").strip()
+            note = (
+                f"[{ts_now}] Osiřelý běh po restartu služby sctest217-core "
+                f"(předchozí stav: {prev_state}) – automaticky ukončen jako FAILED a slot uvolněn."
+            )
+            new_log = (prev_log + "\n" if prev_log else "") + note
+            self.registry.update_test_run(
+                rid,
+                state="FAILED",
+                ended_at=datetime.now(timezone.utc).isoformat(),
+                log_excerpt=new_log,
+            )
+            if not self.dry_run:
+                try:
+                    self._sync_prometheus_target(rec, rec.get("topology", []), active=False, logs=[])
+                except Exception:
+                    pass
+            reconciled += 1
+        return reconciled
+
     def start_scheduler(self) -> None:
         """Spustí jednoduchou na pozadí běžící FIFO frontu pro plánované a opakované běhy."""
         with self._lock:
             if self._sched_started:
                 return
             self._sched_started = True
+        recovered = self.reconcile_orphaned_runs()
+        if recovered:
+            print(f"[SCTEST217] Reconciled {recovered} orphaned active run(s) -> FAILED.", flush=True)
         t = threading.Thread(target=self._scheduler_loop, daemon=True)
         t.start()
 
@@ -230,7 +270,10 @@ class TestRunOrchestrator:
             ev.set()
             return True
         rec = self.registry.get_test_run(run_id)
-        if rec and rec.get("state") == "SCHEDULED":
+        if not rec:
+            return False
+        state = str(rec.get("state") or "")
+        if state == "SCHEDULED":
             ts_now = datetime.now(timezone.utc).strftime("%H:%M:%S")
             prev_log = (rec.get("log_excerpt") or "").strip()
             new_log = (prev_log + "\n" if prev_log else "") + f"[{ts_now}] Zrušeno operátorem ve frontě před spuštěním."
@@ -240,6 +283,25 @@ class TestRunOrchestrator:
                 ended_at=datetime.now(timezone.utc).isoformat(),
                 log_excerpt=new_log,
             )
+            return True
+        if state not in ("COMPLETED", "FAILED"):
+            ts_now = datetime.now(timezone.utc).strftime("%H:%M:%S")
+            prev_log = (rec.get("log_excerpt") or "").strip()
+            new_log = (
+                (prev_log + "\n" if prev_log else "")
+                + f"[{ts_now}] Osiřelý běh (bez živého vlákna, stav {state}) zastaven operátorem a slot uvolněn."
+            )
+            self.registry.update_test_run(
+                run_id,
+                state="FAILED",
+                ended_at=datetime.now(timezone.utc).isoformat(),
+                log_excerpt=new_log,
+            )
+            if not self.dry_run:
+                try:
+                    self._sync_prometheus_target(rec, rec.get("topology", []), active=False, logs=[])
+                except Exception:
+                    pass
             return True
         return False
 
