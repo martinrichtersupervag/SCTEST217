@@ -44,6 +44,11 @@ from sctest217.core_server.rdm_pages import (
     render_new_project_page,
     render_upload_dataset_page,
 )
+from sctest217.core_server.service_proxy import (
+    probe_run_services,
+    proxy_http_request,
+    render_run_services_hub,
+)
 from sctest217.core_server.transfer_pages import render_transfer_page
 from sctest217.core_server.tutorials import (
     render_tutorial_detail,
@@ -101,7 +106,70 @@ def make_core_handler(
             self.end_headers()
             self.wfile.write(body)
 
+        def _try_handle_run_proxy(self, method: str, req_body: bytes = b"") -> bool:
+            parsed = urlparse(self.path)
+            if not (parsed.path.startswith("/runs/") and "/proxy/" in parsed.path):
+                return False
+            tail = parsed.path[len("/runs/") :]
+            rid_part, _, after_proxy = tail.partition("/proxy/")
+            rid = unquote(rid_part.strip("/"))
+            ep_id, sep, rest_sub = after_proxy.partition("/")
+            ep_id = unquote(ep_id.strip())
+            if not rid or not ep_id:
+                self._send_json(400, {"error": "Invalid proxy path"})
+                return True
+            run = registry.get_test_run(rid)
+            if not run:
+                self._send_json(404, {"error": f"Run '{rid}' not found"})
+                return True
+            endpoints = orch.get_run_web_endpoints(run)
+            ep = next((e for e in endpoints if e.get("id") == ep_id), None)
+            if not ep:
+                self._send_json(404, {"error": f"Service endpoint '{ep_id}' is not defined in testbed.yml"})
+                return True
+            if ep.get("kind") in ("platform", "external"):
+                self._send_redirect(str(ep.get("resolved_url") or "/runs"))
+                return True
+            proxy_prefix = f"/runs/{quote(rid, safe='')}/proxy/{quote(ep_id, safe='')}"
+            if not sep and (ep.get("path") or "/") == "/" and method.upper() in ("GET", "HEAD"):
+                redir = f"{proxy_prefix}/" + (f"?{parsed.query}" if parsed.query else "")
+                self._send_redirect(redir)
+                return True
+            subpath = ("/" + rest_sub) if sep else (ep.get("path") or "/")
+            is_live = (
+                str(run.get("state") or "") in {"ISOLATING", "RUNNING", "COLLECTING"}
+                and (ep.get("kind") != "tunnel" or orch.has_open_tunnel(rid))
+            )
+            status, out_hdrs, out_body = proxy_http_request(
+                endpoint=ep,
+                method=method,
+                subpath=subpath,
+                query_string=parsed.query,
+                req_headers=list(self.headers.items()),
+                req_body=req_body,
+                proxy_prefix=proxy_prefix,
+                is_run_active=is_live,
+            )
+            self.send_response(status)
+            for hk, hv in out_hdrs:
+                self.send_header(hk, hv)
+            self.send_header("Content-Length", str(len(out_body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if method.upper() != "HEAD":
+                self.wfile.write(out_body)
+            return True
+
+        def do_HEAD(self) -> None:
+            if self._try_handle_run_proxy("HEAD"):
+                return
+            self.send_response(404)
+            self.send_header("Connection", "close")
+            self.end_headers()
+
         def do_GET(self) -> None:
+            if self._try_handle_run_proxy("GET"):
+                return
             if self.path == "/favicon.ico":
                 self.send_response(204)
                 self.send_header("Connection", "close")
@@ -221,6 +289,31 @@ def make_core_handler(
                 self._send_json(200 if ok else 404, {"stopped": ok, "run_id": rid})
                 return
 
+            if self.path.startswith("/api/v1/runs/") and urlparse(self.path).path.endswith("/services/status"):
+                p_only = urlparse(self.path).path
+                rid = unquote(p_only[len("/api/v1/runs/") : -len("/services/status")].strip("/"))
+                run = registry.get_test_run(rid)
+                if not run:
+                    self._send_json(404, {"error": "Run not found"})
+                    return
+                eps = orch.get_run_web_endpoints(run)
+                statuses = probe_run_services(run, eps, is_tunnel_open=orch.has_open_tunnel(rid))
+                self._send_json(200, {"run_id": rid, "run_state": run.get("state"), "services": statuses})
+                return
+
+            if self.path.startswith("/api/v1/runs/") and urlparse(self.path).path.endswith("/services"):
+                p_only = urlparse(self.path).path
+                rid = unquote(p_only[len("/api/v1/runs/") : -len("/services")].strip("/"))
+                run = registry.get_test_run(rid)
+                if not run:
+                    self._send_json(404, {"error": "Run not found"})
+                    return
+                self._send_json(
+                    200,
+                    {"run_id": rid, "run_state": run.get("state"), "endpoints": orch.get_run_web_endpoints(run)},
+                )
+                return
+
             if self.path == "/api/v1/runs":
                 self._send_json(200, registry.list_test_runs())
                 return
@@ -270,6 +363,25 @@ def make_core_handler(
 
             if self.path == "/runs/history" or self.path.startswith("/runs/history?"):
                 self._send_html(200, render_runs_history_page(registry.list_test_runs()))
+                return
+
+            if self.path.startswith("/runs/") and urlparse(self.path).path.endswith("/services"):
+                p_only = urlparse(self.path).path
+                rid = unquote(p_only[len("/runs/") : -len("/services")].strip("/"))
+                run = registry.get_test_run(rid)
+                if not run:
+                    self._send_json(404, {"error": "Run not found"})
+                    return
+                eps = orch.get_run_web_endpoints(run)
+                self._send_html(
+                    200,
+                    render_run_services_hub(
+                        run=run,
+                        endpoints=eps,
+                        projects=registry.list_projects(),
+                        users=registry.list_users(),
+                    ),
+                )
                 return
 
             if self.path.startswith("/runs/") and self.path.endswith("/log"):
@@ -638,6 +750,8 @@ def make_core_handler(
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
             raw_bytes = self.rfile.read(length) if length > 0 else b""
+            if self._try_handle_run_proxy("POST", raw_bytes):
+                return
 
             if self.path == "/ui/transfer/export":
                 form = parse_qs(raw_bytes.decode("utf-8", errors="replace"))
@@ -1818,7 +1932,16 @@ def make_core_handler(
 
             self._send_json(404, {"error": "Not found"})
 
+        def do_PUT(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw_bytes = self.rfile.read(length) if length > 0 else b""
+            if self._try_handle_run_proxy("PUT", raw_bytes):
+                return
+            self._send_json(404, {"error": "Not found"})
+
         def do_DELETE(self) -> None:
+            if self._try_handle_run_proxy("DELETE"):
+                return
             if self.path.startswith("/api/v1/projects/"):
                 pid = self.path.split("/api/v1/projects/", 1)[1].strip("/")
                 ok = registry.delete_project(pid)

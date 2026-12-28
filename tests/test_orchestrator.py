@@ -453,4 +453,219 @@ def test_fifo_queue_waits_when_target_is_busy(tmp_path: Path) -> None:
     assert cancelled is not None and cancelled["state"] == "FAILED"
 
 
+def test_web_endpoints_manifest_hub_and_reverse_proxy(tmp_path: Path) -> None:
+    from http.server import BaseHTTPRequestHandler
+    from sctest217.orchestrator.project_contract import (
+        parse_testbed_manifest,
+        resolve_run_web_endpoints,
+    )
+
+    # 1. Ověření reálného 5Gtestbed/testbed.yml manifestu (všech 8 rozhraní)
+    real_manifest = Path(__file__).resolve().parents[2] / "testbed.yml"
+    if real_manifest.is_file():
+        parsed = parse_testbed_manifest(real_manifest)
+        ids = [e["id"] for e in parsed["web_endpoints"]]
+        assert ids == [
+            "decosis_hmi",
+            "decosis_hums",
+            "decosis_registry",
+            "evaluator",
+            "dds_isolation_guard",
+            "dds_discovery_exporter",
+            "grafana",
+            "prometheus",
+        ]
+
+    # 2. Spuštění lokálního mock upstream serveru simulujícího interní web UI a read-only /metrics exporter
+    received_posts: list[str] = []
+
+    class MockUpstream(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            return
+
+        def do_GET(self):
+            if self.path == "/" or self.path.startswith("/?"):
+                body = b"<html><head><title>Mock HMI</title></head><body><h1>Tactical Map</h1><script>fetch('/api/status');</script></body></html>"
+                ctype = "text/html; charset=utf-8"
+            elif self.path.startswith("/api/status") or self.path.startswith("/health"):
+                body = b'{"status":"ONLINE","tracks":3}'
+                ctype = "application/json; charset=utf-8"
+            elif self.path.startswith("/metrics"):
+                body = (
+                    b"# HELP dds_external_rtps_observed_total External RTPS leaks\n"
+                    b"# TYPE dds_external_rtps_observed_total counter\n"
+                    b"dds_external_rtps_observed_total 0\n"
+                )
+                ctype = "text/plain; version=0.0.4; charset=utf-8"
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            received_posts.append(self.path)
+            body = b'{"ok":true}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), MockUpstream)
+    up_port = upstream.server_address[1]
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+
+    # 3. Vytvoření syntetického projektu s testbed.yml + běžícím runem
+    proj_dir = tmp_path / "mock_proj"
+    proj_dir.mkdir()
+    (proj_dir / "testbed.yml").write_text(
+        f"""
+schema_version: "1.1"
+project_id: "mockproj"
+title: "Mock Universal Testbed"
+entry_playbooks:
+  provision: "ansible/provision.yml"
+  deploy: "ansible/deploy.yml"
+  run_test: "ansible/run_test.yml"
+  collect: "ansible/collect.yml"
+  teardown: "ansible/teardown.yml"
+roles:
+  - id: "monitoring_nodes"
+    label: "Monitor"
+web_endpoints:
+  - id: "tactical_ui"
+    label: "Tactical UI"
+    category: "ui"
+    role: "monitoring_nodes"
+    port: {up_port}
+    path: "/"
+    health_path: "/health"
+    interactive: true
+  - id: "ro_exporter"
+    label: "ReadOnly Exporter"
+    category: "telemetry"
+    role: "registry_nodes"
+    fallback_role: "monitoring_nodes"
+    port: {up_port}
+    path: "/metrics"
+    health_path: "/health"
+    interactive: false
+  - id: "grafana"
+    label: "Grafana (:3000)"
+    category: "platform"
+    target: "platform_grafana"
+""",
+        encoding="utf-8",
+    )
+    contract = parse_testbed_manifest(proj_dir / "testbed.yml")
+
+    reg = ProjectRegistry(tmp_path / "reg.db")
+    reg.upsert_project(
+        project_id="mockproj",
+        title="Mock Universal Testbed",
+        profile="ansible_testbed",
+        contract=contract,
+    )
+    topo = [
+        {
+            "role": "monitoring_nodes",
+            "hostname": "monitor-sbc",
+            "target_id": "rpi-mon",
+            "is_lxc": False,
+            "node_ip": "127.0.0.1",
+            "ansible_host": "127.0.0.1",
+        }
+    ]
+    reg.create_test_run(
+        run_id="run-proxy-1",
+        project_id="mockproj",
+        title="Live Proxy Run",
+        operator_username="mrichter",
+        site_profile="home",
+        slot_id=0,
+        topology=topo,
+        initial_state="RUNNING",
+    )
+    run_rec = reg.get_test_run("run-proxy-1")
+    assert run_rec is not None
+    eps = resolve_run_web_endpoints(contract, run_rec, topo, mon_host="192.168.0.242")
+    assert [e["id"] for e in eps] == ["tactical_ui", "ro_exporter", "grafana"]
+    # fallback_role "monitoring_nodes" se uplatnil pro chybějící "registry_nodes"
+    assert eps[1]["remote_ip"] == "127.0.0.1"
+    assert "var-run_id=run-proxy-1" in eps[2]["resolved_url"]
+
+    orch = TestRunOrchestrator(registry=reg, work_root=tmp_path / "runs", dry_run=True)
+    orch._stop_events["run-proxy-1"] = threading.Event()
+    core = ThreadingHTTPServer(("127.0.0.1", 0), make_core_handler(reg, orchestrator=orch))
+    c_port = core.server_address[1]
+    threading.Thread(target=core.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{c_port}"
+
+        # A) Statický rozcestník s dynamickým obsahem /runs/<id>/services
+        with urllib.request.urlopen(f"{base}/runs/run-proxy-1/services") as resp:
+            assert resp.status == 200
+            hub_html = resp.read().decode("utf-8")
+            assert "Tactical UI" in hub_html
+            assert "ReadOnly Exporter" in hub_html
+            assert "/runs/run-proxy-1/proxy/tactical_ui/" in hub_html
+
+        # B) JSON status sonda /api/v1/runs/<id>/services/status
+        with urllib.request.urlopen(f"{base}/api/v1/runs/run-proxy-1/services/status") as resp:
+            st_data = json.loads(resp.read().decode("utf-8"))
+            by_id = {s["id"]: s["status"] for s in st_data["services"]}
+            assert by_id["tactical_ui"] == "UP"
+            assert by_id["ro_exporter"] == "UP"
+            assert by_id["grafana"] == "PLATFORM"
+
+        # C) HTML reverse proxy přepis (<base href> + fetch shim) a průchod API
+        with urllib.request.urlopen(f"{base}/runs/run-proxy-1/proxy/tactical_ui/") as resp:
+            proxied_html = resp.read().decode("utf-8")
+            assert '<base href="/runs/run-proxy-1/proxy/tactical_ui/">' in proxied_html
+            assert "Tactical Map" in proxied_html
+        with urllib.request.urlopen(f"{base}/runs/run-proxy-1/proxy/tactical_ui/api/status") as resp:
+            assert json.loads(resp.read().decode("utf-8"))["tracks"] == 3
+
+        # D) POST povolen na interactive=true, ale blokován (405) na interactive=false
+        post_ok = urllib.request.Request(
+            f"{base}/runs/run-proxy-1/proxy/tactical_ui/api/clear",
+            data=b"{}",
+            method="POST",
+        )
+        with urllib.request.urlopen(post_ok) as resp:
+            assert resp.status == 200
+        assert "/api/clear" in received_posts
+
+        post_ro = urllib.request.Request(
+            f"{base}/runs/run-proxy-1/proxy/ro_exporter/metrics",
+            data=b"{}",
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(post_ro)
+            raise AssertionError("Expected HTTP 405 for read-only endpoint")
+        except urllib.error.HTTPError as err:
+            assert err.code == 405
+
+        # E) Pretty prohlížeč Prometheus metrik (?view=pretty) i raw výstup
+        with urllib.request.urlopen(f"{base}/runs/run-proxy-1/proxy/ro_exporter/metrics?view=pretty") as resp:
+            pretty_html = resp.read().decode("utf-8")
+            assert "dds_external_rtps_observed_total" in pretty_html
+            assert "External RTPS leaks" in pretty_html
+        with urllib.request.urlopen(f"{base}/runs/run-proxy-1/proxy/ro_exporter/metrics") as resp:
+            raw_prom = resp.read().decode("utf-8")
+            assert raw_prom.startswith("# HELP dds_external_rtps_observed_total")
+    finally:
+        core.shutdown()
+        core.server_close()
+        upstream.shutdown()
+        upstream.server_close()
+
+
+
 

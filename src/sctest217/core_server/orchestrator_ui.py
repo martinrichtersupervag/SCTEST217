@@ -438,6 +438,7 @@ def render_run_log_page(
     <div class="nav">
       <a href="/runs">← Zpět na frontu</a>
       <a href="/projects/{html.escape(run['project_id'])}">📁 Projekt {html.escape(run['project_id'])}</a>
+      <a href="/runs/{rid}/services" target="_blank" style="background:#0284c7;">🌐 Živé stránky</a>
       <a href="{_grafana_url(run)}" target="_blank" style="background:#059669;">📊 Otevřít v Grafaně</a>
       <a href="/runs?clone={rid}" style="background:#475569;">🔁 Zkopírovat / Opakovat</a>
       <a href="/api/v1/runs/{rid}" target="_blank">JSON API</a>
@@ -489,6 +490,11 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
             f"<a href='/runs?clone={rid_esc}' style='display:inline-block;margin-top:5px;padding:3px 7px;"
             f"background:#475569;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🔁 Zkopírovat / Opakovat</a>"
         )
+        services_btn = (
+            f"<a id='svcs-{rid_esc}' href='/runs/{rid_esc}/services' "
+            f"target='_blank' style='display:inline-block;margin-top:5px;margin-right:4px;padding:3px 7px;"
+            f"background:#0284c7;color:#fff;text-decoration:none;border-radius:4px;font-size:0.78rem;'>🌐 Živé stránky</a>"
+        )
         grafana_btn = (
             f"<a id='gf-{rid_esc}' href='{_grafana_url(r)}' "
             f"target='_blank' style='display:inline-block;margin-top:5px;padding:3px 7px;"
@@ -515,7 +521,7 @@ def _build_run_rows_html(runs: List[Dict[str, Any]], active_states: set[str]) ->
         tm = _timing_summary(r)
         run_rows_list.append(
             f"<tr data-row-run='{rid_esc}'>"
-            f"<td><code>{rid_esc}</code>{parent_info}<br>{grafana_btn}<br>{clone_btn}{stop_btn}</td>"
+            f"<td><code>{rid_esc}</code>{parent_info}<br>{services_btn}{grafana_btn}<br>{clone_btn}{stop_btn}</td>"
             f"<td><b>{html.escape(r['title'])}</b><br><small>{html.escape(r['operator_username'])} | {html.escape(r['site_profile'])} | slot {r['slot_id']} ({html.escape(r['bridge_name'])}) | větev: <code>{html.escape(r.get('repo_ref') or 'default')}</code> | úklid: {html.escape(r.get('teardown_policy', 'destroy_nodes'))}</small>{desc_html}{log_html}</td>"
             f"<td>{html.escape(r['dds_vendor'])}<br><small>{html.escape(r['network_5g_profile'])}<br>QoS: <code>{html.escape(qos_txt)}</code><br>PCAP: {html.escape(r['pcap_mode'])}</small></td>"
             f"<td>{r['duration_planned_s']} s<br><small>start: {html.escape(tm['started_display'][:19])}<br>uplynulo: <span id='el-{rid_esc}'>{html.escape(tm['elapsed_display'])}</span><br>zbývá: <span id='rm-{rid_esc}'>{html.escape(tm['remaining_display'])}</span></small></td>"

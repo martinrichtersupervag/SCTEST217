@@ -109,6 +109,7 @@ def render_dashboard_page(
             f'<span class="badge badge-{html.escape(cur["state"])}">{html.escape(cur["state"])}</span> '
             f'| Čeká ve frontě FIFO: <b>{len(scheduled)}</b> '
             f'<a class="btn small" style="margin-left:10px;" href="/runs">Otevřít frontu →</a> '
+            f'<a class="btn small" style="background:#0284c7;" href="/runs/{rid}/services" target="_blank">🌐 Živé stránky</a> '
             f'<a class="btn small secondary" href="/runs/{rid}/log" target="_blank">Log</a>'
             f'</div>'
         )
@@ -310,7 +311,7 @@ def render_project_detail_page(
         rows.append(
             f"<tr>"
             f"<td><input type='checkbox' name='runs' value='{rid}'></td>"
-            f"<td><code>{rid}</code><br><a href='/runs/{rid}/log' target='_blank' style='font-size:0.78rem;'>↗ Log</a> · <a href='{_grafana_url(r)}' target='_blank' style='font-size:0.78rem;color:#059669;'>📊 Grafana</a> · <a href='/runs?clone={rid}' style='font-size:0.78rem;color:#475569;'>🔁 Opakovat</a></td>"
+            f"<td><code>{rid}</code><br><a href='/runs/{rid}/services' target='_blank' style='font-size:0.78rem;color:#0284c7;'>🌐 Stránky</a> · <a href='/runs/{rid}/log' target='_blank' style='font-size:0.78rem;'>↗ Log</a> · <a href='{_grafana_url(r)}' target='_blank' style='font-size:0.78rem;color:#059669;'>📊 Grafana</a> · <a href='/runs?clone={rid}' style='font-size:0.78rem;color:#475569;'>🔁 Opakovat</a></td>"
             f"<td><b>{html.escape(r.get('title', ''))}</b><br><small>větev: <code>{html.escape(r.get('repo_ref') or 'default')}</code> · {html.escape(_fmt_local_dt(r.get('started_at', '')))} · {r.get('duration_planned_s', 0)} s</small></td>"
             f"<td>{html.escape(r.get('network_5g_profile', ''))}<br><small><code>{html.escape(qos_txt)}</code></small></td>"
             f"<td><span class='badge badge-{html.escape(r.get('state', ''))}'>{html.escape(r.get('state', ''))}</span><br><span class='badge badge-{html.escape(v if v != '—' else 'QUEUED')}' style='margin-top:3px;'>{html.escape(v)}</span></td>"

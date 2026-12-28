@@ -32,7 +32,11 @@ from sctest217.orchestrator.inventory import (
     render_dynamic_inventory,
     resolve_topology,
 )
-from sctest217.orchestrator.project_contract import clone_or_update_repo, parse_testbed_manifest
+from sctest217.orchestrator.project_contract import (
+    clone_or_update_repo,
+    parse_testbed_manifest,
+    resolve_run_web_endpoints,
+)
 from sctest217.orchestrator.ssh_bootstrap import ensure_orchestrator_keypair
 from sctest217.registry import ProjectRegistry
 from sctest217.rocrate.manager import write_rocrate_metadata_json
@@ -63,8 +67,69 @@ class TestRunOrchestrator:
         self._stop_events: Dict[str, threading.Event] = {}
         self._prom_tunnels: Dict[str, List[subprocess.Popen]] = {}
         self._prom_watchdog_stops: Dict[str, threading.Event] = {}
+        self._active_web_endpoints: Dict[str, List[Dict[str, Any]]] = {}
         self._lock = threading.Lock()
         self._sched_started = False
+
+    def has_open_tunnel(self, run_id: str) -> bool:
+        """Zjistí, zda pro daný běh právě běží aktivní SSH tunel (nebo jde o dry-run)."""
+        if self.dry_run:
+            return True
+        with self._lock:
+            procs = list(self._prom_tunnels.get(run_id, []))
+        return bool(procs) and all(p.poll() is None for p in procs)
+
+    def _find_contract_for_run(self, run_rec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        rid = str(run_rec.get("run_id") or "")
+        run_dir = self.work_root / rid
+        contract_snap = run_dir / "bundle" / "web_endpoints_contract.json"
+        if contract_snap.is_file():
+            try:
+                return json.loads(contract_snap.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        repo_manifest = run_dir / "repo" / "testbed.yml"
+        if repo_manifest.is_file():
+            try:
+                return parse_testbed_manifest(repo_manifest)
+            except Exception:
+                pass
+        proj = self.registry.get_project(str(run_rec.get("project_id") or ""))
+        if proj and isinstance(proj.get("contract"), dict) and proj["contract"].get("web_endpoints"):
+            return proj["contract"]
+        if self.testbed_repo_dir and (self.testbed_repo_dir / "testbed.yml").is_file():
+            try:
+                c = parse_testbed_manifest(self.testbed_repo_dir / "testbed.yml")
+                if not c.get("project_id") or c.get("project_id") == run_rec.get("project_id"):
+                    return c
+            except Exception:
+                pass
+        return proj.get("contract") if (proj and isinstance(proj.get("contract"), dict)) else None
+
+    def get_run_web_endpoints(self, run_rec: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Vrátí dynamicky vyhodnocené `web_endpoints` pro daný běh (živé nebo z archivu testbed.yml)."""
+        rid = str(run_rec.get("run_id") or "")
+        contract = self._find_contract_for_run(run_rec)
+        fresh = resolve_run_web_endpoints(contract, run_rec, run_rec.get("topology") or [])
+        with self._lock:
+            live_list = list(self._active_web_endpoints.get(rid, []))
+        if not live_list:
+            return fresh
+        live_by_id = {str(e.get("id")): e for e in live_list}
+        merged: List[Dict[str, Any]] = []
+        for item in fresh:
+            live = live_by_id.get(str(item.get("id")))
+            if live and item.get("kind") in ("tunnel", "direct_internal"):
+                item = {
+                    **item,
+                    "kind": live.get("kind", item["kind"]),
+                    "local_proxy_port": live.get("local_proxy_port"),
+                    "remote_ip": live.get("remote_ip", item.get("remote_ip")),
+                    "remote_port": live.get("remote_port", item.get("remote_port")),
+                    "target_display": live.get("target_display", item.get("target_display")),
+                }
+            merged.append(item)
+        return merged
 
     def reconcile_orphaned_runs(self) -> int:
         """Označit osiřelé aktivní běhy (po restartu služby bez živého vlákna) jako FAILED a uvolnit sloty."""
@@ -527,6 +592,34 @@ class TestRunOrchestrator:
             tail = full_text[-400:]
             raise RuntimeError(f"Playbook {playbook_path.name} selhal (rc={proc.returncode}): {tail}")
 
+    def _save_contract_snapshot(self, run_rec: Dict[str, Any], bundle_dir: Path, contract: Optional[Dict[str, Any]]) -> None:
+        if not isinstance(contract, dict):
+            return
+        try:
+            bundle_dir.mkdir(parents=True, exist_ok=True)
+            (bundle_dir / "web_endpoints_contract.json").write_text(
+                json.dumps({"web_endpoints": contract.get("web_endpoints") or []}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            proj = self.registry.get_project(str(run_rec.get("project_id") or ""))
+            if proj:
+                self.registry.upsert_project(
+                    project_id=proj["project_id"],
+                    title=proj["title"],
+                    description=proj.get("description", ""),
+                    profile=proj.get("profile", "ansible_testbed"),
+                    root_collection=proj.get("root_collection"),
+                    ctid=proj.get("ctid"),
+                    ip=proj.get("ip", ""),
+                    jupyter_url=proj.get("jupyter_url", ""),
+                    repo_url=proj.get("repo_url", ""),
+                    repo_ref=proj.get("repo_ref", ""),
+                    contract=contract,
+                    metadata=proj.get("metadata"),
+                )
+        except Exception:
+            pass
+
     def _prepare_project_repo(
         self,
         run_id: str,
@@ -626,11 +719,14 @@ class TestRunOrchestrator:
             self._log(run_id, logs, f"Vygenerován inventář pro slot {run_rec['slot_id']} ({run_rec['bridge_name']}), teardown={policy}.")
 
             if self.dry_run:
+                contract = self._find_contract_for_run(run_rec)
+                self._save_contract_snapshot(run_rec, bundle_dir, contract)
                 self._log(run_id, logs, "DRY-RUN: přeskočen Git clone a Ansible playbooky.")
             else:
                 if not shutil.which("ansible-playbook"):
                     raise RuntimeError("Na serveru SCTEST217 chybí 'ansible-playbook'.")
                 repo_path, contract, snap = self._prepare_project_repo(run_id, run_rec, run_dir, logs)
+                self._save_contract_snapshot(run_rec, bundle_dir, contract)
                 repos_snapshot.extend(snap)
                 if snap:
                     run_vars["testbed_repo_url"] = str(snap[0].get("git_url") or "")
@@ -672,7 +768,7 @@ class TestRunOrchestrator:
                 measuring_started_at=datetime.now(timezone.utc).isoformat(),
             )
             if not self.dry_run:
-                self._sync_prometheus_target(run_rec, resolved_topology, active=True, logs=logs)
+                self._sync_prometheus_target(run_rec, resolved_topology, active=True, logs=logs, contract=contract)
             if self.dry_run:
                 self._generate_dry_run_artifacts(bundle_dir, run_id, run_rec)
             else:
@@ -798,6 +894,7 @@ class TestRunOrchestrator:
         with self._lock:
             wd_stop = self._prom_watchdog_stops.pop(run_id, None)
             procs = self._prom_tunnels.pop(run_id, [])
+            self._active_web_endpoints.pop(run_id, None)
         if wd_stop is not None:
             wd_stop.set()
         for proc in procs:
@@ -916,6 +1013,7 @@ class TestRunOrchestrator:
         resolved_topology: List[Dict[str, Any]],
         active: bool,
         logs: List[str],
+        contract: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Zaregistruje nebo odregistruje file_sd target v centralizovaném Prometheu (CT 313).
 
@@ -973,13 +1071,25 @@ class TestRunOrchestrator:
                 "ServerAliveCountMax=3",
             ]
             pve_ip = next((n["mgmt_ip"] for n in resolved_topology if n.get("is_lxc") and n.get("mgmt_ip")), "")
+            eff_contract = contract if contract is not None else self._find_contract_for_run(run_rec)
+            web_eps = resolve_run_web_endpoints(eff_contract, run_rec, resolved_topology, mon_host=mon_host)
+            with self._lock:
+                self._active_web_endpoints[rid] = web_eps
+            try:
+                bdir = self.work_root / rid / "bundle"
+                bdir.mkdir(parents=True, exist_ok=True)
+                (bdir / "web_endpoints.json").write_text(
+                    json.dumps(web_eps, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            except Exception:
+                pass
             if not pve_ip:
                 return
             slot_id = int(run_rec.get("slot_id", 0))
-            base_port = 19105 + slot_id * 20
+            base_port = 19105 + slot_id * 30
             exporter_ip = f"192.168.{20 + slot_id}.1"
 
-            # Sestavení všech read-only forwardů přes jediné dvě SSH relace (izolace + discovery + node_exporter)
+            # Sestavení všech read-only forwardů přes jediné dvě SSH relace (izolace + discovery + node_exporter + web_endpoints s prometheus_scrape)
             forwards: List[tuple[int, str, int, Dict[str, str]]] = [
                 (
                     base_port,
@@ -1024,11 +1134,40 @@ class TestRunOrchestrator:
                 )
                 node_idx += 1
 
+            seen_scrape = {(rip, rport) for _lp, rip, rport, _lbl in forwards}
+            extra_scrape_idx = 0
+            for ep in web_eps:
+                if not ep.get("prometheus_scrape"):
+                    continue
+                rip = str(ep.get("remote_ip") or "").strip()
+                rport = int(ep.get("remote_port") or 0)
+                if not rip or not rport or (rip, rport) in seen_scrape:
+                    continue
+                seen_scrape.add((rip, rport))
+                lbls: Dict[str, str] = {
+                    "job": str(ep.get("prometheus_job") or ep["id"]),
+                    "exporter_endpoint": f"{rip}:{rport}",
+                }
+                if ep.get("node_hostname"):
+                    lbls["node"] = str(ep["node_hostname"])
+                m_path = str(ep.get("metrics_path") or "/metrics")
+                if m_path != "/metrics":
+                    lbls["__metrics_path__"] = m_path
+                forwards.append((base_port + 15 + extra_scrape_idx, rip, rport, lbls))
+                extra_scrape_idx += 1
+
             l_args: List[str] = []
             r_args: List[str] = []
             for lport, remote_ip, remote_port, _labels in forwards:
                 l_args += ["-L", f"127.0.0.1:{lport}:{remote_ip}:{remote_port}"]
                 r_args += ["-R", f"127.0.0.1:{lport}:127.0.0.1:{lport}"]
+
+            # Lokální SSH forwardy pro dynamický rozcestník webových stránek (zůstávají pouze na 127.0.0.1 CT 312)
+            web_tunnel_cnt = 0
+            for ep in web_eps:
+                if ep.get("kind") == "tunnel" and ep.get("local_proxy_port") and ep.get("remote_ip") and ep.get("remote_port"):
+                    l_args += ["-L", f"127.0.0.1:{int(ep['local_proxy_port'])}:{ep['remote_ip']}:{int(ep['remote_port'])}"]
+                    web_tunnel_cnt += 1
 
             pair = self._spawn_prom_tunnel_pair(tunnel_opts, l_args, r_args, pve_ip, mon_host)
             if pair is None:
@@ -1074,7 +1213,7 @@ class TestRunOrchestrator:
             self._log(
                 rid,
                 logs,
-                f"Prometheus targety ({len(payload)}×: izolace, discovery, node_exporter) zaregistrovány na {mon_host} přes SSH tunel (watchdog aktivní).",
+                f"Prometheus targety ({len(payload)}×) a web proxy tunely ({web_tunnel_cnt}×) aktivní na {mon_host} (watchdog zapnut).",
             )
         except Exception as exc:
             self._close_prom_tunnels(rid)
