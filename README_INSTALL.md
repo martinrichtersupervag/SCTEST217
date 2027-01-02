@@ -20,7 +20,7 @@ For day-to-day scientific and web UI usage, see [`README.md`](README.md). For CL
 | **311** | `sctest217-kadi` | `192.168.0.240` | 4 vCPU, 3 GB RAM, 80 GB | Kadi4Mat (`:80`, HTTPS `:443`), Zenodo Sandbox (`:8095`) | `1` |
 | **312** | `sctest217-core` | `192.168.0.241` | 2 vCPU, 1 GB RAM, 25 GB | SCTEST217 Core Web UI & API (`:8501`, HTTPS `:443`) | `1` |
 | **313** | `sctest217-monitoring` | `192.168.0.242` | 2 vCPU, 2.5 GB RAM, 20 GB | Prometheus (`:9090`), Grafana (`:3000`, HTTPS `:443`) | `1` |
-| **314** | `sctest217-git` | `192.168.0.243` | 1 vCPU, 512 MB RAM, 10 GB | Forgejo Git (`:3000`, HTTPS `:443`) | `1` |
+| **314** | `sctest217-git` | `192.168.0.243` | 1 vCPU, 512 MB RAM, 10 GB | Forgejo Git, Pull Mirror & PyPI Registry (`:3000`, HTTPS `:443`) | `1` |
 | **315** | `sctest217-jupyter` | `192.168.0.244` | 2 vCPU, 1.5 GB RAM, 25 GB | Shared JupyterLab (`:8888`, HTTPS `:443`) + `papermill` | `1` |
 | **320+** | `sctest217-proj-<id>` | `192.168.0.245+` | 2 vCPU, 2 GB RAM, 20 GB | Optional dedicated project JupyterLab (`create_project.yml`) | `0` |
 
@@ -148,7 +148,31 @@ Notes:
 
 ---
 
-## 5. Known Operational Notes & Troubleshooting
+## 5. Offline Forgejo Mirror, PyPI Registry & Daily Sync
+
+To eliminate failures caused by unstable internet/modem links during repeated testbed runs, `CT 314` (Forgejo) serves both as a **daily Git Pull Mirror** and as a **local PyPI Package Registry**:
+
+1. **Credentials on `CT 312` (`/etc/sctest217/forgejo.env`, mode `0600`):**
+   - Contains `FORGEJO_URL`, `FORGEJO_OWNER`, and `FORGEJO_TOKEN` (PAT with `write:repository,write:package,read:user`).
+2. **Daily sync script & systemd timer (`sync-deps-to-forgejo.timer`):**
+   - Script: `scripts/sync_deps_to_forgejo.py` (uses `--only-binary=:all:` for `cp310` / `cp311` `manylinux` wheels and sends `sha256_digest` + wheel metadata to Forgejo PyPI).
+   - Playbook: `ansible/playbooks/sync_forgejo_timer.yml` (runs daily at `03:00`).
+3. **Enabling offline mirror mode on `CT 312` (`/etc/systemd/system/sctest217-core.service.d/offline.conf`):**
+   ```ini
+   [Service]
+   Environment="SCTEST217_FORGEJO_URL=http://192.168.0.243:3000"
+   Environment="SCTEST217_FORGEJO_OWNER=mrichter"
+   Environment="SCTEST217_FORGEJO_MIRROR_ENABLED=true"
+   Environment="SCTEST217_PIP_INDEX_URL=http://192.168.0.243:3000/api/packages/mrichter/pypi/simple/"
+   ```
+   When enabled, `TestRunOrchestrator` clones from the LAN Forgejo mirror while recording the user's primary upstream URL in `run_manifest.json` provenance.
+4. **Golden LXC templates on testbed Proxmox hosts (e.g. `hermes2`):**
+   - During initial infrastructure bootstrap (or after migration to new hardware), run the testbed's `ansible/build_templates.yml` once to pre-build `debian-12-decosis.tar.zst` and `ubuntu-22.04-decosis.tar.zst` in `/var/lib/vz/template/cache/`.
+   - `provision.yml` automatically detects these templates and falls back to standard Debian/Ubuntu templates if absent.
+
+---
+
+## 6. Known Operational Notes & Troubleshooting
 
 - **SSH host key changed after rebuild:** Clear the cached key on your workstation:
   ```powershell
@@ -163,7 +187,7 @@ Notes:
 
 ---
 
-## 6. Running Unit Tests
+## 7. Running Unit Tests
 
 ```bash
 pip install -e ".[dev]"

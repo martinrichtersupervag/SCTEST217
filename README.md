@@ -21,7 +21,7 @@ flowchart TB
         Kadi["CT 311: sctest217-kadi (192.168.0.240) - Kadi4Mat (HTTPS :443 / HTTP :80) + Zenodo Sandbox (:8095)"]
         Core["CT 312: sctest217-core (192.168.0.241) - Web UI & Orchestrator (HTTPS :443 / HTTP :8501)"]
         Mon["CT 313: sctest217-monitoring (192.168.0.242) - Grafana (HTTPS :443 / :3000) + Prometheus (:9090)"]
-        Git["CT 314: sctest217-git (192.168.0.243) - Forgejo Git (HTTPS :443 / :3000)"]
+        Git["CT 314: sctest217-git (192.168.0.243) - Forgejo Git + Pull Mirror + PyPI (HTTPS :443 / :3000)"]
         Jup["CT 315: sctest217-jupyter (192.168.0.244) - Shared JupyterLab (HTTPS :443 / :8888)"]
     end
 
@@ -62,7 +62,7 @@ All core services are accessible over **HTTPS** (using the internal `mkcert` cer
 | **Local Zenodo Sandbox** | `https://192.168.0.240:8443/` | `:8095` | Test DOI publication & archive |
 | **Grafana (Digital Shadow)** | `https://192.168.0.242/` | `:3000` | Dashboards filtered by `run_id` (`sctest217_runs`) |
 | **Prometheus TSDB** | `https://192.168.0.242:9443/` | `:9090` | Time-series database (30-day retention) |
-| **Forgejo Git Server** | `https://192.168.0.243/` | `:3000` | Source code & clean `.ipynb` notebooks |
+| **Forgejo Git & PyPI Server** | `https://192.168.0.243/` | `:3000` | Source code, clean `.ipynb` notebooks, daily Git pull mirrors, and local PyPI wheelhouse |
 | **Shared JupyterLab** | `https://192.168.0.244/` | `:8888` | `/workspace/<project_id>/` + headless `papermill` runner |
 
 ### SCTEST217 Core Web Pages (`https://192.168.0.241/`)
@@ -118,6 +118,6 @@ Every project shares the same immutable data lineage structure inside Kadi4Mat (
 
 1. **Configure hardware & targets (`/config`, `/targets`):** Register Proxmox nodes (e.g., `hermes2` `192.168.0.233`), network topology, and edge devices.
 2. **Register testbed project (`/projects/new`):** Select profile **`ansible_testbed`** pointing to a repository implementing `testbed.yml` + the 5 Ansible lifecycle playbooks.
-3. **Launch an experiment (`/runs`):** Choose the project, target environment, and parameters. The orchestrator queues the run (FIFO), executes provisioning and measurement, and registers Prometheus targets dynamically (`file_sd_configs`).
+3. **Launch an experiment (`/runs`):** Choose the project, target environment, and parameters. The orchestrator queues the run (FIFO), pulls from the local **Forgejo Pull Mirror / PyPI registry** when enabled (`CT 314`, refreshed daily), and registers Prometheus targets dynamically (`file_sd_configs`). For **batch repetitions (`repeat_count > 1`)**, **`warm` mode is enabled by default**: run `#1` performs full `provision + deploy` (`stop_services`), runs `#2..(N-1)` reuse the warm slot (skipping `provision + deploy`), and run `#N` executes the final `teardown_policy` (`destroy_nodes`).
 4. **Monitor live Digital Shadow:** Open **Grafana** (`https://192.168.0.242/d/sctest217_runs/sctest217-digital-shadow-runs`) and filter by `run_id`.
 5. **Inspect history & archive (`/runs/history`):** Completed runs automatically collect artifacts into **`01-bronze`** in Kadi4Mat. From there, continue with the same **JupyterLab → `02-silver` → `03-gold` → Zenodo DOI** workflow as Mode A.
