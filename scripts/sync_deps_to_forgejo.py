@@ -17,15 +17,17 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import mimetypes
-import os
 import subprocess
 import sys
 import tempfile
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -112,19 +114,55 @@ def ensure_pull_mirror(
     raise RuntimeError(f"Forgejo migrate failed ({m_code}): {m_body[:300]}")
 
 
+def _extract_pkg_name_version(file_path: Path) -> Tuple[str, str]:
+    """Read Name and Version from a wheel's .dist-info/METADATA (or fallback to filename)."""
+    if file_path.suffix == ".whl":
+        try:
+            with zipfile.ZipFile(file_path, "r") as zf:
+                for member in zf.namelist():
+                    if member.endswith(".dist-info/METADATA"):
+                        name = ""
+                        version = ""
+                        for line in zf.read(member).decode("utf-8", errors="replace").splitlines():
+                            if line.startswith("Name:") and not name:
+                                name = line.split(":", 1)[1].strip()
+                            elif line.startswith("Version:") and not version:
+                                version = line.split(":", 1)[1].strip()
+                            if name and version:
+                                return name, version
+        except Exception:
+            pass
+    stem = file_path.name.split("-", 2)
+    return (stem[0], stem[1] if len(stem) > 1 else "0.0.0")
+
+
 def _upload_pypi_file(forgejo_url: str, owner: str, token: str, file_path: Path) -> Tuple[int, str]:
     """Upload one wheel or sdist file to Forgejo's PyPI registry using multipart/form-data."""
+    raw = file_path.read_bytes()
+    sha256_hex = hashlib.sha256(raw).hexdigest()
+    pkg_name, pkg_version = _extract_pkg_name_version(file_path)
     boundary = f"----sctest217-{uuid.uuid4().hex}"
     ctype = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+    def _field(k: str, v: str) -> bytes:
+        return (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{k}"\r\n\r\n'
+            f"{v}\r\n"
+        ).encode("utf-8")
+
     parts = [
-        f"--{boundary}\r\n".encode("utf-8"),
-        b'Content-Disposition: form-data; name=":action"\r\n\r\nfile_upload\r\n',
-        f"--{boundary}\r\n".encode("utf-8"),
-        b'Content-Disposition: form-data; name="protocol_version"\r\n\r\n1\r\n',
-        f"--{boundary}\r\n".encode("utf-8"),
-        f'Content-Disposition: form-data; name="content"; filename="{file_path.name}"\r\n'.encode("utf-8"),
-        f"Content-Type: {ctype}\r\n\r\n".encode("utf-8"),
-        file_path.read_bytes(),
+        _field(":action", "file_upload"),
+        _field("protocol_version", "1"),
+        _field("name", pkg_name),
+        _field("version", pkg_version),
+        _field("filetype", "bdist_wheel" if file_path.suffix == ".whl" else "sdist"),
+        _field("sha256_digest", sha256_hex),
+        (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="content"; filename="{file_path.name}"\r\n'
+            f"Content-Type: {ctype}\r\n\r\n"
+        ).encode("utf-8"),
+        raw,
         f"\r\n--{boundary}--\r\n".encode("utf-8"),
     ]
     body = b"".join(parts)
@@ -201,7 +239,7 @@ def sync_pypi_from_requirements(
             code, body = _upload_pypi_file(forgejo_url, owner, token, fpath)
             if code in (200, 201):
                 uploaded.append(fpath.name)
-            elif code in (400, 409):
+            elif code == 409 or (code == 400 and "already exists" in body.lower()):
                 # Package version already exists in Forgejo PyPI registry
                 skipped.append(fpath.name)
             else:
