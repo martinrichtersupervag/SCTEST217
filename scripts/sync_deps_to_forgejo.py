@@ -152,6 +152,8 @@ def sync_pypi_from_requirements(
     owner: str,
     token: str,
     requirements_file: Path,
+    python_versions: Tuple[str, ...] = ("3.10", "3.11"),
+    platforms: Tuple[str, ...] = ("manylinux_2_17_x86_64", "manylinux2014_x86_64"),
     dry_run: bool = False,
 ) -> Dict[str, object]:
     if not requirements_file.is_file():
@@ -160,6 +162,8 @@ def sync_pypi_from_requirements(
         return {
             "status": "dry_run",
             "requirements": str(requirements_file),
+            "python_versions": list(python_versions),
+            "platforms": list(platforms),
             "pypi_index_url": f"{forgejo_url.rstrip('/')}/api/packages/{owner}/pypi/simple/",
         }
 
@@ -168,21 +172,28 @@ def sync_pypi_from_requirements(
     failed: List[str] = []
 
     with tempfile.TemporaryDirectory(prefix="sctest_wheelhouse_") as tmp:
-        cmd = [
-            sys.executable,
-            "-m",
-            "pip",
-            "download",
-            "--dest",
-            tmp,
-            "--retries",
-            "5",
-            "--timeout",
-            "30",
-            "-r",
-            str(requirements_file),
-        ]
-        subprocess.run(cmd, check=True)
+        for pyver in python_versions:
+            cmd = [
+                sys.executable,
+                "-m",
+                "pip",
+                "download",
+                "--dest",
+                tmp,
+                "--only-binary=:all:",
+                "--python-version",
+                pyver,
+                "--implementation",
+                "cp",
+                "--retries",
+                "5",
+                "--timeout",
+                "30",
+            ]
+            for plat in platforms:
+                cmd.extend(["--platform", plat])
+            cmd.extend(["-r", str(requirements_file)])
+            subprocess.run(cmd, check=True)
         files = sorted(Path(tmp).iterdir())
         for fpath in files:
             if not fpath.is_file():
