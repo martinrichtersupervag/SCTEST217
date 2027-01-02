@@ -37,6 +37,13 @@ class Settings:
     core_url: str = os.environ.get("SCTEST217_CORE_URL", "http://192.168.0.241:8501")
     core_port: int = int(os.environ.get("SCTEST217_CORE_PORT", "8501"))
 
+    # Lokální Forgejo sklad (Git Pull Mirror + PyPI Package Registry)
+    forgejo_url: str = os.environ.get("SCTEST217_FORGEJO_URL", "http://192.168.0.243:3000")
+    forgejo_owner: str = os.environ.get("SCTEST217_FORGEJO_OWNER", "mrichter")
+    forgejo_mirror_enabled: bool = os.environ.get("SCTEST217_FORGEJO_MIRROR_ENABLED", "false").lower() == "true"
+    pip_index_url: str = os.environ.get("SCTEST217_PIP_INDEX_URL", "")
+    offline_mode: bool = os.environ.get("SCTEST217_OFFLINE_MODE", "false").lower() == "true"
+
     # Stavová DB a data
     data_dir: Path = Path(os.environ.get("SCTEST217_DATA_DIR", "/opt/sctest217/data"))
     state_db_path: Path = Path(

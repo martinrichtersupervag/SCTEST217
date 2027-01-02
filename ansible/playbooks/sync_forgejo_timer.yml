@@ -1,0 +1,60 @@
+---
+# Nasadi denni synchronizaci Git Pull Mirroru a PyPI balicku do Forgejo (CT 314).
+# Spousti se 1x denne (03:00) nebo rucne: systemctl start sync-deps-to-forgejo.service
+- name: "Konfigurace denniho syncu zavislosti do Forgejo"
+  hosts: "{{ core_host_group | default('sctest217_core') }}"
+  become: true
+  vars:
+    forgejo_url: "http://192.168.0.243:3000"
+    forgejo_owner: "mrichter"
+    forgejo_upstream_repo: "https://github.com/martinrichtersupervag/5gddstestbed.git"
+    forgejo_requirements_file: "/opt/sctest217/data/requirements-testbed.txt"
+    sync_schedule: "*-*-* 03:00:00"
+  tasks:
+    - name: "Instalace sync_deps_to_forgejo.py"
+      ansible.builtin.copy:
+        src: "../../scripts/sync_deps_to_forgejo.py"
+        dest: "/usr/local/bin/sync_deps_to_forgejo.py"
+        mode: "0755"
+
+    - name: "Vytvoreni systemd service sync-deps-to-forgejo"
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/sync-deps-to-forgejo.service"
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=SCTEST217 Daily Forgejo Git Mirror & PyPI Wheelhouse Sync
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          EnvironmentFile=-/etc/sctest217/forgejo.env
+          ExecStart=/usr/bin/python3 /usr/local/bin/sync_deps_to_forgejo.py \
+            --forgejo-url {{ forgejo_url }} \
+            --owner {{ forgejo_owner }} \
+            --ensure-mirror {{ forgejo_upstream_repo }} \
+            --sync-pypi {{ forgejo_requirements_file }}
+
+    - name: "Vytvoreni a povoleni systemd timeru (1x denne)"
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/sync-deps-to-forgejo.timer"
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Run SCTEST217 Forgejo dependency sync once daily
+
+          [Timer]
+          OnCalendar={{ sync_schedule }}
+          Persistent=true
+          RandomizedDelaySec=120
+
+          [Install]
+          WantedBy=timers.target
+
+    - name: "Aktivace timeru sync-deps-to-forgejo.timer"
+      ansible.builtin.systemd:
+        name: sync-deps-to-forgejo.timer
+        enabled: true
+        state: started
+        daemon_reload: true

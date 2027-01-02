@@ -25,6 +25,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from urllib.parse import urlparse
+
+from sctest217.config import settings
 from sctest217.orchestrator.capacity import estimate_run_capacity
 from sctest217.orchestrator.evaluator import evaluate_compliance_bundle
 from sctest217.orchestrator.inventory import (
@@ -48,6 +51,12 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _derive_repo_name(upstream_url: str) -> str:
+    path = urlparse(upstream_url).path if "://" in upstream_url else upstream_url.split(":", 1)[-1]
+    name = path.rstrip("/").rsplit("/", 1)[-1]
+    return name[:-4] if name.endswith(".git") else name
 
 
 class TestRunOrchestrator:
@@ -253,14 +262,73 @@ class TestRunOrchestrator:
                 return True
         return False
 
+    def _warm_state_path(self, slot_id: int) -> Path:
+        return self.work_root / f".warm_slot_{int(slot_id)}.json"
+
+    def _read_warm_state(self, slot_id: int) -> Optional[Dict[str, Any]]:
+        p = self._warm_state_path(slot_id)
+        if not p.is_file():
+            return None
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
+    def _write_warm_state(self, slot_id: int, project_id: str, commit_sha: str, repo_url: str) -> None:
+        p = self._warm_state_path(slot_id)
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(
+                json.dumps(
+                    {
+                        "slot_id": int(slot_id),
+                        "project_id": project_id,
+                        "commit_sha": commit_sha,
+                        "repo_url": repo_url,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+    def _clear_warm_state(self, slot_id: int) -> None:
+        try:
+            self._warm_state_path(slot_id).unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    def _effective_repo_url(self, primary_url: str) -> str:
+        """If local Forgejo mirror is enabled, clone from LAN mirror while preserving user's primary URL."""
+        if not primary_url or not getattr(settings, "forgejo_mirror_enabled", False):
+            return primary_url
+        fj_base = str(getattr(settings, "forgejo_url", "") or "").rstrip("/")
+        fj_owner = str(getattr(settings, "forgejo_owner", "mrichter") or "mrichter")
+        if not fj_base or primary_url.startswith(fj_base):
+            return primary_url
+        name = _derive_repo_name(primary_url)
+        return f"{fj_base}/{fj_owner}/{name}.git" if name else primary_url
+
     def submit_batch(
         self,
         repeat_count: int = 1,
         scheduled_at: str = "",
         allow_parallel: bool = False,
+        execution_mode: str = "auto",
         **kwargs: Any,
     ) -> List[Dict[str, Any]]:
-        """Zařadí 1 až N běhů. Pokud cílový stroj již běží a není povolen paralelní slot, čeká ve frontě FIFO."""
+        """Zařadí 1 až N běhů. Pokud cílový stroj již běží a není povolen paralelní slot, čeká ve frontě FIFO.
+
+        Pro dávková opakování (repeat_count > 1) je při execution_mode='auto' (výchozí) nebo 'warm'
+        automaticky aktivován warm režim:
+          - 1. běh:   cold (provision + deploy) -> stop_services
+          - 2..N-1:   warm (přeskočí provision + deploy) -> stop_services
+          - N. běh:   warm (přeskočí provision + deploy) -> destroy_nodes (dle finální teardown_policy)
+        """
         count = max(1, min(100, int(repeat_count or 1)))
         base_title = str(kwargs.pop("title", "Test"))
         target_ids = [str(r["target_id"]) for r in (kwargs.get("role_assignments") or []) if r.get("target_id")]
@@ -279,7 +347,11 @@ class TestRunOrchestrator:
         if pf["verdict"] == "BLOCK":
             raise ValueError("Preflight BLOCK: " + " | ".join(pf["reasons"]))
 
-        policy = str(kwargs.get("teardown_policy") or ("destroy_nodes" if kwargs.get("cleanup_after", True) else "stop_services"))
+        final_policy = str(kwargs.get("teardown_policy") or ("destroy_nodes" if kwargs.get("cleanup_after", True) else "stop_services"))
+        req_mode = (execution_mode or "auto").strip().lower()
+        use_warm_batch = count > 1 and req_mode in ("auto", "warm")
+        base_params = dict(kwargs.get("project_params") or {})
+
         proj = self.registry.get_project(str(kwargs["project_id"]))
         eff_repo_url = str(kwargs.get("repo_url") or (proj.get("repo_url", "") if proj else ""))
         eff_repo_ref = str(kwargs.get("repo_ref") or (proj.get("repo_ref", "") if proj else ""))
@@ -293,6 +365,14 @@ class TestRunOrchestrator:
             short = uuid.uuid4().hex[:6]
             run_id = f"run-{ts}-{vendor_slug}-q{idx}-{short}"
             run_title = f"{base_title} #{idx}/{count}" if count > 1 else base_title
+            run_params = dict(base_params)
+            if use_warm_batch:
+                run_mode = "cold" if idx == 1 else "warm"
+                run_policy = final_policy if idx == count else ("keep_running" if final_policy == "keep_running" else "stop_services")
+            else:
+                run_mode = "warm" if req_mode == "warm" else "cold"
+                run_policy = final_policy
+            run_params["execution_mode"] = run_mode
             rec = self.registry.create_test_run(
                 run_id=run_id,
                 project_id=str(kwargs["project_id"]),
@@ -305,12 +385,12 @@ class TestRunOrchestrator:
                 dds_domain_id=int(kwargs.get("dds_domain_id", 0)),
                 network_5g_profile=str(kwargs.get("network_5g_profile", "5QI 82 URLLC")),
                 pcap_mode=str(kwargs.get("pcap_mode", "headers_only")),
-                cleanup_after=(policy == "destroy_nodes"),
-                teardown_policy=policy,
+                cleanup_after=(run_policy == "destroy_nodes"),
+                teardown_policy=run_policy,
                 repo_url=eff_repo_url,
                 repo_ref=eff_repo_ref,
                 parent_run_id=str(kwargs.get("parent_run_id", "")),
-                project_params=kwargs.get("project_params") or {},
+                project_params=run_params,
                 description=str(kwargs.get("description", "")),
                 topology=resolved,
                 repos=kwargs.get("repos") or [],
@@ -632,13 +712,23 @@ class TestRunOrchestrator:
         checkout_dir = run_dir / "repo"
 
         if repo_url:
-            self._log(run_id, logs, f"Klonuji repozitář projektu: {repo_url} ({repo_ref or 'default'})")
-            info = clone_or_update_repo(repo_url, checkout_dir, repo_ref=repo_ref)
+            clone_url = self._effective_repo_url(repo_url)
+            if clone_url != repo_url:
+                self._log(run_id, logs, f"Klonuji z lokálního Forgejo mirroru: {clone_url} (primární: {repo_url})")
+            else:
+                self._log(run_id, logs, f"Klonuji repozitář projektu: {clone_url} ({repo_ref or 'default'})")
+            info = clone_or_update_repo(clone_url, checkout_dir, repo_ref=repo_ref)
             self._log(run_id, logs, f"Repozitář připraven: commit {info['commit_sha'][:8]}, testbed.yml={info['has_contract']}.")
             return (
                 checkout_dir,
                 info["contract"],
-                [{"repo_name": run_rec["project_id"], "git_url": info["repo_url"], "branch": info["branch"], "commit_sha": info["commit_sha"]}],
+                [{
+                    "repo_name": run_rec["project_id"],
+                    "git_url": info["repo_url"],
+                    "upstream_url": repo_url,
+                    "branch": info["branch"],
+                    "commit_sha": info["commit_sha"],
+                }],
             )
 
         if self.testbed_repo_dir and (self.testbed_repo_dir / "testbed.yml").exists():
@@ -690,6 +780,9 @@ class TestRunOrchestrator:
             (bundle_dir / "inventory.ini").write_text(inv_content, encoding="utf-8")
 
             qos_exp = run_rec.get("qos_expected") or {}
+            proj_params = run_rec.get("project_params") or {}
+            execution_mode = str(proj_params.get("execution_mode") or "cold").strip().lower()
+            reused_warm_slot = False
             run_vars = {
                 "run_id": run_id,
                 "project_id": run_rec["project_id"],
@@ -706,10 +799,13 @@ class TestRunOrchestrator:
                 "qos_durability": str(qos_exp.get("durability") or "TRANSIENT_LOCAL").upper(),
                 "lightweight_ram": bool(preflight.get("lightweight_ram", False)),
                 "teardown_policy": policy,
+                "execution_mode": execution_mode,
+                "pip_index_url": str(getattr(settings, "pip_index_url", "") or ""),
+                "offline_mode": bool(getattr(settings, "offline_mode", False)),
                 "remote_run_tmp": f"/tmp/sctest_run_{run_id}",
                 "run_bundle_dir": str(bundle_dir),
                 "proxmox_host_group": "proxmox_hosts",
-                **(run_rec.get("project_params") or {}),
+                **proj_params,
             }
             vars_path.write_text(json.dumps(run_vars, ensure_ascii=False, indent=2), encoding="utf-8")
             (bundle_dir / "run_vars.json").write_text(vars_path.read_text(encoding="utf-8"), encoding="utf-8")
@@ -751,11 +847,32 @@ class TestRunOrchestrator:
                 except Exception as exc:
                     self._log(run_id, logs, f"Source snapshot varování: {exc}")
                 pb = contract["entry_playbooks"]
-                self._run_playbook(run_id, "provision", repo_path / pb["provision"], inv_path, vars_path, logs, bundle_dir, timeout_s=600, stop_ev=stop_ev)
+                cur_sha = str(snap[0].get("commit_sha") or "") if snap else ""
+                warm_state = self._read_warm_state(int(run_rec["slot_id"])) if execution_mode == "warm" else None
+                if (
+                    execution_mode == "warm"
+                    and warm_state is not None
+                    and warm_state.get("project_id") == run_rec["project_id"]
+                    and warm_state.get("commit_sha") == cur_sha
+                ):
+                    reused_warm_slot = True
+                    self._log(
+                        run_id,
+                        logs,
+                        f"WARM REUSE: slot {run_rec['slot_id']} již má nasazený commit {cur_sha[:8]} – přeskakuji provision.yml a deploy.yml.",
+                    )
+                else:
+                    if execution_mode == "warm":
+                        self._log(
+                            run_id,
+                            logs,
+                            f"WARM fallback -> COLD (slot {run_rec['slot_id']} není připraven nebo se změnil commit SHA).",
+                        )
+                    self._run_playbook(run_id, "provision", repo_path / pb["provision"], inv_path, vars_path, logs, bundle_dir, timeout_s=600, stop_ev=stop_ev)
 
-                # 2. DEPLOYING
-                self.registry.update_test_run(run_id, state="DEPLOYING")
-                self._run_playbook(run_id, "deploy", repo_path / pb["deploy"], inv_path, vars_path, logs, bundle_dir, timeout_s=1200, stop_ev=stop_ev)
+                    # 2. DEPLOYING
+                    self.registry.update_test_run(run_id, state="DEPLOYING")
+                    self._run_playbook(run_id, "deploy", repo_path / pb["deploy"], inv_path, vars_path, logs, bundle_dir, timeout_s=1200, stop_ev=stop_ev)
 
             # 3. ISOLATING
             self.registry.update_test_run(run_id, state="ISOLATING")
@@ -810,6 +927,9 @@ class TestRunOrchestrator:
                 time_sync_offset_ms=time_sync_offset_ms,
             )
             manifest["teardown_policy"] = policy
+            manifest["execution_mode"] = execution_mode
+            manifest["reused_warm_slot"] = reused_warm_slot
+            manifest["pip_index_url"] = run_vars.get("pip_index_url", "")
             manifest["parent_run_id"] = run_rec.get("parent_run_id", "")
             manifest["project_params"] = run_rec.get("project_params", {})
             (bundle_dir / "run_manifest.json").write_text(
@@ -868,6 +988,16 @@ class TestRunOrchestrator:
             if not self.dry_run and repo_path and contract:
                 pb = contract["entry_playbooks"]
                 self._run_playbook(run_id, "teardown", repo_path / pb["teardown"], inv_path, vars_path, logs, bundle_dir, timeout_s=300)
+                cur_sha = str(repos_snapshot[0].get("commit_sha") or "") if repos_snapshot else ""
+                if policy in ("stop_services", "keep_running") and cur_sha:
+                    self._write_warm_state(
+                        int(run_rec["slot_id"]),
+                        run_rec["project_id"],
+                        cur_sha,
+                        str(repos_snapshot[0].get("git_url") or ""),
+                    )
+                else:
+                    self._clear_warm_state(int(run_rec["slot_id"]))
             self._log(run_id, logs, f"Úklid dokončen (teardown_policy={policy}).")
             self.registry.update_test_run(run_id, state="COMPLETED")
         except Exception as exc:
@@ -877,6 +1007,7 @@ class TestRunOrchestrator:
                 try:
                     pb = contract["entry_playbooks"]
                     self._run_playbook(run_id, "teardown_on_fail", repo_path / pb["teardown"], inv_path, vars_path, logs, bundle_dir, timeout_s=180)
+                    self._clear_warm_state(int(run_rec["slot_id"]))
                 except Exception:
                     pass
             self.registry.update_test_run(
